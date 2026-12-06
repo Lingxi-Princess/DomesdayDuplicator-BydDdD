@@ -1,0 +1,17 @@
+{
+	"InstallScripts" : 
+	[
+		"G:/BydDdD-3.2.0/bydddd/build/cmake_install.cmake",
+		"G:/BydDdD-3.2.0/bydddd/build/src/vendor/cmake_install.cmake",
+		"G:/BydDdD-3.2.0/bydddd/build/src/capture/cmake_install.cmake",
+		"G:/BydDdD-3.2.0/bydddd/build/src/analysis/cmake_install.cmake",
+		"G:/BydDdD-3.2.0/bydddd/build/src/player/cmake_install.cmake",
+		"G:/BydDdD-3.2.0/bydddd/build/src/gui/cmake_install.cmake",
+		"G:/BydDdD-3.2.0/bydddd/build/src/update-cli/cmake_install.cmake",
+		"G:/BydDdD-3.2.0/bydddd/build/src/downgrade-cli/cmake_install.cmake",
+		"G:/BydDdD-3.2.0/bydddd/build/src/jtag-cli/cmake_install.cmake",
+		"G:/BydDdD-3.2.0/bydddd/build/src/firmware-tool/cmake_install.cmake",
+		"G:/BydDdD-3.2.0/bydddd/build/tests/cmake_install.cmake"
+	],
+	"Parallel" : false
+}
