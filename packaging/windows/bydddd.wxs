@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  WiX v3 installer definition for BydDdD, the enhanced Windows build of the
+  Domesday Duplicator capture application.
+
+  The application's own files are harvested from the staging directory by heat into
+  AppFiles rather than listed here, so adding a Qt plugin, a recorder or a DLL to the
+  deployment never needs an edit to this file. What is here is everything heat cannot
+  know: where it installs, the shortcuts, the upgrade behaviour and the licence dialog.
+
+  ProductVersion is passed in by the packaging job. MSI versions must be numeric x.x.x.x.
+
+  **The UpgradeCode is deliberately not the upstream application's.** Windows treats a
+  shared UpgradeCode as "these are the same product", so reusing it would make installing
+  this uninstall the application it derives from — silently, on a machine whose owner
+  had not agreed to swap one capture application for another. A distinct code lets the
+  two sit side by side. INSTALLFOLDER and the Start Menu folder are named apart for the
+  same reason.
+
+  SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*"
+           Name="BydDdD"
+           Language="1033"
+           Version="$(var.ProductVersion)"
+           Manufacturer="Simon Inns"
+           UpgradeCode="DA6CEE16-D229-48B6-B124-EE6E4B7B4A49">
+
+    <Package InstallerVersion="500"
+             Compressed="yes"
+             InstallScope="perMachine"
+             Description="Domesday Duplicator capture application"
+             Comments="LaserDisc RF capture over USB 3.0" />
+
+    <!-- Full uninstall and reinstall on upgrade. Downgrades are blocked with a message
+         rather than silently doing nothing, which is what makes the development-build
+         version scheme above matter. -->
+    <MajorUpgrade DowngradeErrorMessage="A newer version of BydDdD is already installed." />
+
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="AppIcon.exe" SourceFile="$(var.IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.exe" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/Domesday86/DomesdayDuplicator" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/Domesday86/DomesdayDuplicator" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="BydDdD" />
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="BydDdD" />
+      </Directory>
+    </Directory>
+
+    <DirectoryRef Id="ApplicationProgramsFolder">
+      <Component Id="ApplicationShortcut" Guid="3DCE981A-6711-4E6B-A90D-9B6F6AC4083E">
+        <Shortcut Id="ApplicationStartMenuShortcut"
+                  Name="BydDdD"
+                  Description="Capture LaserDisc and VHS RF over USB 3.0"
+                  Target="[INSTALLFOLDER]BydDdD.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="AppIcon.exe" />
+        <RemoveFolder Id="CleanUpShortcutFolder" Directory="ApplicationProgramsFolder" On="uninstall" />
+        <!-- A per-user registry value as the KeyPath: a shortcut component has no file of
+             its own to key on, and without one the component has no reliable install
+             state. -->
+        <RegistryValue Root="HKCU"
+                       Key="Software\BydDdD\BydDdD"
+                       Name="installed"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <Feature Id="MainFeature" Title="BydDdD" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="ApplicationShortcut" />
+    </Feature>
+
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+    <UIRef Id="WixUI_InstallDir" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+  </Product>
+</Wix>

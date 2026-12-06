@@ -1,0 +1,86 @@
+# NOTICE
+
+BydDdD — Windows enhancement of the Domesday Duplicator capture application.
+
+## Provenance
+
+BydDdD is a modified, unofficial distribution of the **Domesday Duplicator
+capture application** (GUI 3.2.0), which is part of the Domesday Duplicator
+project by Simon Inns:
+
+- Upstream project: https://github.com/Domesday86/DomesdayDuplicator
+- Upstream application: `ddd-gui`, released as GUI 3.2.0
+- Copyright © 2018–2026 Simon Inns. Licensed under GPL-3.0-or-later.
+
+This distribution is built from the upstream source at commit
+`bb2e11aa` (the commit stamped into the application, shown in About and in
+`--version`). The capture engine, the Qt layer, the test suite and the
+documentation under `src/` and `tests/` are Simon Inns's work; what BydDdD
+adds and changes is listed in `CHANGELOG.md`.
+
+**BydDdD is not affiliated with, endorsed by, or supported by Simon Inns or
+the Domesday86 project.** "Domesday Duplicator" is the name of the upstream
+project; it is used here only to say what this software is based on.
+
+## What was changed
+
+In accordance with GPL-3.0 (section 5), the modified files carry a notice of
+modification. In summary, BydDdD adds:
+
+- synchronized audio capture through ffmpeg or fmedia, with bit depth,
+  sample rate, channel and signed sync-offset settings, and an audio monitor;
+- the packed 10-bit `.lds` RF output format (read and write);
+- a Chinese/English interface, switchable at run time;
+- a firmware downgrade tool (3.1.0 and 3.0 sets), as a console tool and as a
+  dialog in the application;
+- Windows packaging (portable folder, MSI), an embedded executable icon, and
+  the bundled firmware update set.
+
+The upstream project's own contribution conventions (`AGENTS.md` in the
+upstream repository) include a rule that no tool or vendor may be named as
+an attribution in commits or documentation. This repository follows that
+rule: commit messages describe the change; nothing advertises the tools that
+were used to write it.
+
+## Disclaimers
+
+- This is a preservation tool. It is provided **as is**, without warranty of
+  any kind; see `LICENSE`.
+- Firmware downgrades change the device permanently until a matching update
+  is applied. Downgrading to the 3.0 firmware removes the update mechanism:
+  going back requires the J4 (PMODE) jumper fitted and the 3.2.0 bundle
+  programmed again. The risk is the user's to decide.
+- The bundled FFmpeg binary is a GPL-3.0 "gpl-shared" build and is
+  redistributed under its own licence; see `THIRD-PARTY-NOTICES.md` for the
+  source-availability statement that applies when binaries are published.
+
+---
+
+# 声明（中文）
+
+BydDdD 是 **Domesday Duplicator 采集程序（GUI 3.2.0）** 的非官方修改版本，
+上游项目由 Simon Inns 发起：
+
+- 上游项目：https://github.com/Domesday86/DomesdayDuplicator
+- 上游程序：`ddd-gui`，GUI 3.2.0
+- 版权所有 © 2018–2026 Simon Inns，GPL-3.0-or-later。
+
+本发行版基于上游 `bb2e11aa` 提交构建（即程序中 About 与 `--version` 显示的
+构建戳）。`src/`、`tests/` 中的采集引擎、Qt 层、测试套件与文档均出自
+Simon Inns 之手；BydDdD 的增改内容见 `CHANGELOG.md`。
+
+**BydDdD 与 Simon Inns 及 Domesday86 项目无隶属关系，未获其背书或支持。**
+"Domesday Duplicator" 是上游项目名称，此处仅用于说明本软件的来源。
+
+GPL-3.0 要求（第 5 条）：修改过的文件已标注修改；本项目新增：ffmpeg/fmedia
+同步音频采集（位深、采样率、声道、有符号同步偏移）与音频监视、打包 10 位
+`.lds` 格式读写、中英文界面、固件降级工具（3.1.0 与 3.0，CLI 与 GUI）、
+Windows 打包（绿色包与 MSI）、可执行文件图标、随包固件。
+
+上游仓库的贡献约定（`AGENTS.md`）禁止在提交与文档中署名工具或厂商；本仓库
+遵守该约定：提交信息只描述改动，不出现任何工具署名。
+
+免责声明：本程序按"原样"提供，不作任何担保，详见 `LICENSE`；固件降级会永久
+改变设备，降级到 3.0 后需插上 J4（PMODE）跳线并重新刷写 3.2.0 包才能恢复，
+风险由使用者自行判断；随包 FFmpeg 为 GPL-3.0 构建，按自身许可再分发，源码
+获取方式见 `THIRD-PARTY-NOTICES.md`。
