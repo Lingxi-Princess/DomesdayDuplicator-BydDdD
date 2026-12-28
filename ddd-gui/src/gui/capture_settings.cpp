@@ -33,6 +33,12 @@ constexpr const char* kDecimationFactorKey = "capture/decimation_factor";
 constexpr const char* kCompressionLevelKey = "capture/compression_level";
 constexpr const char* kDurationLimitKey = "capture/duration_limit_seconds";
 constexpr const char* kLowSpaceKey = "capture/low_space_warning_minutes";
+constexpr const char* kAudioSyncEnabledKey = "audio_sync/enabled";
+constexpr const char* kAudioSyncBackendKey = "audio_sync/backend";
+constexpr const char* kAudioSyncFormatKey = "audio_sync/format";
+constexpr const char* kAudioSyncDeviceKey = "audio_sync/device";
+constexpr const char* kAudioSyncSampleRateKey = "audio_sync/sample_rate_hz";
+constexpr const char* kAudioSyncChannelsKey = "audio_sync/channels";
 
 // The naming fields. Their own group, so that a settings file stays readable
 // and so that clearing them is one group to remove by hand.
@@ -225,20 +231,41 @@ constexpr size_t kMaximumTransferQueueBytes = size_t{12} << 20;
 // renumber what an existing one meant.
 constexpr const char* kFlacFormatName = "flac";
 constexpr const char* kSigned16BitFormatName = "s16";
+constexpr const char* kLds10BitFormatName = "lds";
 
 QString OutputFormatName(capture::CaptureOutputFormat format) {
-  return format == capture::CaptureOutputFormat::kSigned16Bit
-             ? QLatin1String(kSigned16BitFormatName)
-             : QLatin1String(kFlacFormatName);
+  switch (format) {
+    case capture::CaptureOutputFormat::kSigned16Bit:
+      return QLatin1String(kSigned16BitFormatName);
+    case capture::CaptureOutputFormat::kLds10Bit:
+      return QLatin1String(kLds10BitFormatName);
+    case capture::CaptureOutputFormat::kFlac:
+      return QLatin1String(kFlacFormatName);
+  }
+  return QLatin1String(kFlacFormatName);
 }
 
 // Anything that is not the uncompressed format's name reads as FLAC — a
 // settings file naming a format this build does not have should produce a
 // working capture in the default format rather than a refusal.
 capture::CaptureOutputFormat OutputFormatFromName(const QString& name) {
-  return name == QLatin1String(kSigned16BitFormatName)
-             ? capture::CaptureOutputFormat::kSigned16Bit
-             : capture::CaptureOutputFormat::kFlac;
+  if (name == QLatin1String(kSigned16BitFormatName)) {
+    return capture::CaptureOutputFormat::kSigned16Bit;
+  }
+  if (name == QLatin1String(kLds10BitFormatName)) {
+    return capture::CaptureOutputFormat::kLds10Bit;
+  }
+  return capture::CaptureOutputFormat::kFlac;
+}
+
+capture::AudioCaptureBackend LoadAudioBackend(const QString& stored) {
+  return capture::AudioBackendFromName(stored.toStdString())
+      .value_or(capture::AudioCaptureBackend::kFfmpeg);
+}
+
+capture::AudioCaptureFormat LoadAudioFormat(const QString& stored) {
+  return capture::AudioFormatFromName(stored.toStdString())
+      .value_or(capture::AudioCaptureFormat::kFlac);
 }
 
 }  // namespace
@@ -259,10 +286,13 @@ double CaptureSettings::EstimatedBytesPerSecond() const {
   // decimation divides it exactly. FLAC is the estimate — see free_space.h,
   // where the working figure of half the wire rate is deliberately conservative
   // because real RF compresses better than that.
-  const double undecimated =
-      output_format == capture::CaptureOutputFormat::kSigned16Bit
-          ? static_cast<double>(capture::kWireBytesPerSecond)
-          : capture::kEstimatedCaptureBytesPerSecond;
+  double undecimated = capture::kEstimatedCaptureBytesPerSecond;
+  if (output_format == capture::CaptureOutputFormat::kSigned16Bit) {
+    undecimated = static_cast<double>(capture::kWireBytesPerSecond);
+  } else if (output_format == capture::CaptureOutputFormat::kLds10Bit) {
+    undecimated =
+        static_cast<double>(capture::kWireBytesPerSecond) * 10.0 / 16.0;
+  }
 
   return undecimated / static_cast<double>(decimation_factor);
 }
@@ -372,6 +402,32 @@ CaptureSettings LoadCaptureSettings() {
           .toInt(),
       0, CaptureSettings::kMaximumLowSpaceWarningMinutes);
 
+  loaded.audio_sync.enabled =
+      settings.value(QLatin1String(kAudioSyncEnabledKey), false).toBool();
+  loaded.audio_sync.backend = LoadAudioBackend(
+      settings.value(QLatin1String(kAudioSyncBackendKey),
+                     QLatin1String("ffmpeg"))
+          .toString());
+  loaded.audio_sync.format = LoadAudioFormat(
+      settings
+          .value(QLatin1String(kAudioSyncFormatKey), QLatin1String("flac"))
+          .toString());
+  loaded.audio_sync.device =
+      settings.value(QLatin1String(kAudioSyncDeviceKey)).toString();
+  const int stored_audio_rate =
+      settings.value(QLatin1String(kAudioSyncSampleRateKey), 0).toInt();
+  loaded.audio_sync.sample_rate_hz =
+      stored_audio_rate == 44100 || stored_audio_rate == 48000 ||
+              stored_audio_rate == 96000 || stored_audio_rate == 192000
+          ? stored_audio_rate
+          : 0;
+  const int stored_audio_channels =
+      settings.value(QLatin1String(kAudioSyncChannelsKey), 0).toInt();
+  loaded.audio_sync.channels =
+      stored_audio_channels == 1 || stored_audio_channels == 2
+          ? stored_audio_channels
+          : 0;
+
   return loaded;
 }
 
@@ -400,6 +456,21 @@ void SaveCaptureSettings(const CaptureSettings& settings) {
                  settings.duration_limit_seconds);
   store.setValue(QLatin1String(kLowSpaceKey),
                  settings.low_space_warning_minutes);
+  store.setValue(QLatin1String(kAudioSyncEnabledKey),
+                 settings.audio_sync.enabled);
+  store.setValue(
+      QLatin1String(kAudioSyncBackendKey),
+      QString::fromStdString(
+          capture::AudioBackendName(settings.audio_sync.backend)));
+  store.setValue(QLatin1String(kAudioSyncFormatKey),
+                 QString::fromStdString(
+                     capture::AudioFormatName(settings.audio_sync.format)));
+  store.setValue(QLatin1String(kAudioSyncDeviceKey),
+                 settings.audio_sync.device);
+  store.setValue(QLatin1String(kAudioSyncSampleRateKey),
+                 settings.audio_sync.sample_rate_hz);
+  store.setValue(QLatin1String(kAudioSyncChannelsKey),
+                 settings.audio_sync.channels);
 }
 
 }  // namespace ddd::gui

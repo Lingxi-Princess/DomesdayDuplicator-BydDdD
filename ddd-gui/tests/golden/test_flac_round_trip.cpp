@@ -383,7 +383,7 @@ TEST(CaptureReaderTest, AnUnsupportedExtensionIsDeclinedRatherThanGuessedAt) {
   // Guessing wrong here would produce nonsense that reads as data corruption,
   // which is a much worse answer than "this application does not read that".
   EXPECT_FALSE(CaptureReader::FormatFromExtension("capture.ldf").has_value());
-  EXPECT_FALSE(CaptureReader::FormatFromExtension("capture.lds").has_value());
+  EXPECT_FALSE(CaptureReader::FormatFromExtension("capture.mp3").has_value());
   EXPECT_FALSE(CaptureReader::FormatFromExtension("capture").has_value());
 }
 

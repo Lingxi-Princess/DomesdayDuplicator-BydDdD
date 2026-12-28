@@ -19,6 +19,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QScrollArea>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QSpinBox>
@@ -998,6 +999,48 @@ TEST_F(CapturePanelTest, WhatTheCommandLineNamedIsWhatThePanelOpensShowing) {
   // Not on the panel — it lives in File ▸ Settings… — so it is checked where it
   // landed rather than not checked at all.
   EXPECT_EQ(controller_->settings().capture_directory, directory);
+}
+
+TEST_F(CapturePanelTest, AudioSyncSettingsIsAnObviousFullWidthButton) {
+  auto* button = panel_->findChild<QPushButton*>(
+      QLatin1String(CapturePanel::kAudioSyncButtonName));
+  ASSERT_NE(button, nullptr);
+  EXPECT_TRUE(button->text().contains(QStringLiteral("Audio sync")));
+  EXPECT_TRUE(button->isEnabled());
+  // It is a top-level control in the panel (not squeezed beside its label),
+  // so it spans nearly the whole panel's content width.
+  auto* scroll = panel_->findChild<QScrollArea*>();
+  ASSERT_NE(scroll, nullptr);
+  ASSERT_NE(scroll->widget(), nullptr);
+  panel_->resize(360, 900);
+  panel_->show();
+  QApplication::processEvents();
+  EXPECT_GT(button->width(), scroll->widget()->width() * 3 / 4);
+  panel_->hide();
+
+  QSignalSpy requested(panel_.get(), &CapturePanel::AudioSyncRequested);
+  button->click();
+  EXPECT_EQ(requested.count(), 1);
+}
+
+TEST_F(CapturePanelTest, EnabledAudioSyncIsShownInTheSummaryAndOnTheButton) {
+  CaptureSettings settings = controller_->settings();
+  settings.audio_sync.enabled = true;
+  settings.audio_sync.backend = capture::AudioCaptureBackend::kFmedia;
+  settings.audio_sync.format = capture::AudioCaptureFormat::kWav;
+  settings.audio_sync.device = QStringLiteral("1");
+  controller_->SetSettings(settings);
+
+  auto* summary = panel_->findChild<QLabel*>(
+      QLatin1String(CapturePanel::kAudioSyncSummaryName));
+  auto* button = panel_->findChild<QPushButton*>(
+      QLatin1String(CapturePanel::kAudioSyncButtonName));
+  ASSERT_NE(summary, nullptr);
+  ASSERT_NE(button, nullptr);
+  EXPECT_TRUE(summary->text().contains(QStringLiteral("fmedia")));
+  EXPECT_TRUE(summary->text().contains(QStringLiteral("WAV")));
+  EXPECT_FALSE(button->styleSheet().isEmpty())
+      << "an enabled audio sync should stand out from an ordinary button";
 }
 
 }  // namespace

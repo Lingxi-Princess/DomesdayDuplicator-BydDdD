@@ -54,4 +54,15 @@
         <file>fx3-j4-removed.png</file>
         <file>fpga-usb-port.png</file>
     </qresource>
+
+    <!--
+        Compiled English-to-Simplified-Chinese translations. The application's
+        own catalog is generated from translations/bydddd_zh_CN.ts; the Qt
+        catalog supplies standard button and dialog wording. Both are embedded
+        so a deployed folder always has its interface languages with it.
+    -->
+    <qresource prefix="/i18n">
+        <file alias="bydddd_zh_CN.qm">i18n/bydddd_zh_CN.qm</file>
+        <file alias="qtbase_zh_CN.qm">i18n/qtbase_zh_CN.qm</file>
+    </qresource>
 </RCC>

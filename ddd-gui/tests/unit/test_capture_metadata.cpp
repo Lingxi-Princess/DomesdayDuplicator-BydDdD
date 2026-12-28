@@ -411,5 +411,75 @@ TEST_F(CaptureMetadataTest, AFailureToWriteIsReportedRatherThanThrown) {
   EXPECT_FALSE(error.empty());
 }
 
+TEST_F(CaptureMetadataTest, NoAudioSectionAppearsWhenAudioWasNotRequested) {
+  const std::string document = BuildCaptureMetadataYaml(Ordinary());
+  EXPECT_FALSE(Contains(document, "\"audio_sync\""));
+}
+
+TEST_F(CaptureMetadataTest, SynchronizedAudioCarriesItsFileOutcomeAndAnchors) {
+  CaptureMetadata metadata = Ordinary();
+  metadata.capture_file_name = "Side 1.lds";
+  metadata.format = "packed 10-bit .lds";
+  metadata.audio_sync.requested = true;
+  metadata.audio_sync.backend = "ffmpeg";
+  metadata.audio_sync.format = "flac";
+  metadata.audio_sync.file_name = "Side 1.audio.flac";
+  metadata.audio_sync.device = "Line In (High Definition Audio Device)";
+  metadata.audio_sync.sample_rate_hz = 48000;
+  metadata.audio_sync.channels = 2;
+  metadata.audio_sync.started = true;
+  metadata.audio_sync.completed = true;
+  metadata.audio_sync.status = "captured";
+  metadata.audio_sync.launched_unix_ms = 1'800'000'000'000;
+  metadata.audio_sync.audio_ready_unix_ms = 1'800'000'000'400;
+  metadata.audio_sync.rf_started_unix_ms = 1'800'000'000'407;
+  metadata.audio_sync.stop_requested_unix_ms = 1'800'000'060'000;
+  metadata.audio_sync.finished_unix_ms = 1'800'000'060'250;
+
+  const std::string document = BuildCaptureMetadataYaml(metadata);
+  EXPECT_TRUE(Contains(document, "\"format\": \"packed 10-bit .lds\""));
+  EXPECT_TRUE(Contains(document, "\"file\": \"Side 1.lds\""));
+  EXPECT_TRUE(Contains(document, "\"audio_sync\":\n"));
+  EXPECT_TRUE(Contains(document, "\"backend\": \"ffmpeg\""));
+  EXPECT_TRUE(Contains(document, "\"file\": \"Side 1.audio.flac\""));
+  EXPECT_TRUE(Contains(document,
+                       "\"device\": \"Line In (High Definition Audio Device)\""));
+  EXPECT_TRUE(Contains(document, "\"sample_rate_hz\": 48000"));
+  EXPECT_TRUE(Contains(document, "\"channels\": 2"));
+  EXPECT_TRUE(Contains(document, "\"started\": true"));
+  EXPECT_TRUE(Contains(document, "\"completed\": true"));
+  EXPECT_TRUE(Contains(document, "\"status\": \"captured\""));
+  EXPECT_TRUE(Contains(document, "\"launched_unix_ms\": 1800000000000"));
+  EXPECT_TRUE(Contains(document, "\"audio_ready_unix_ms\": 1800000000400"));
+  EXPECT_TRUE(Contains(document, "\"rf_started_unix_ms\": 1800000000407"));
+  // Measured, signed offset from the recorder reporting ready to RF starting.
+  EXPECT_TRUE(Contains(document, "\"rf_started_after_audio_ready_ms\": 7"));
+  EXPECT_TRUE(Contains(document, "\"wall_duration_seconds\": 59.850"));
+  EXPECT_TRUE(Contains(document, "\"completed\": true"));
+}
+
+TEST_F(CaptureMetadataTest, FailedSynchronizedAudioKeepsItsReasonBesideTheCapture) {
+  CaptureMetadata metadata = Ordinary();
+  metadata.audio_sync.requested = true;
+  metadata.audio_sync.backend = "fmedia";
+  metadata.audio_sync.format = "wav";
+  metadata.audio_sync.file_name = "capture.audio.wav";
+  metadata.audio_sync.started = true;
+  metadata.audio_sync.completed = false;
+  metadata.audio_sync.status = "failed";
+  metadata.audio_sync.detail = "The audio recorder exited with code 5.";
+  metadata.audio_sync.audio_ready_unix_ms = 1000;
+  metadata.audio_sync.finished_unix_ms = 2500;
+
+  const std::string document = BuildCaptureMetadataYaml(metadata);
+  EXPECT_TRUE(Contains(document, "\"backend\": \"fmedia\""));
+  EXPECT_TRUE(Contains(document, "\"completed\": false"));
+  EXPECT_TRUE(Contains(document, "\"status\": \"failed\""));
+  EXPECT_TRUE(Contains(document,
+                       "\"detail\": \"The audio recorder exited with code 5.\""));
+  EXPECT_FALSE(Contains(document, "\"stop_requested_unix_ms\""));
+  EXPECT_TRUE(Contains(document, "\"wall_duration_seconds\": 1.500"));
+}
+
 }  // namespace
 }  // namespace ddd::capture

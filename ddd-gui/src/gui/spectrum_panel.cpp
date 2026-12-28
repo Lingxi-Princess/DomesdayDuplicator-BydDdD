@@ -88,8 +88,10 @@ struct ViewChoice {
 };
 
 constexpr ViewChoice kViewChoices[] = {
-    {"Spectrum", SpectrumView::kTrace},
-    {"Spectrogram", SpectrumView::kSpectrogram},
+    {QT_TRANSLATE_NOOP("ddd::gui::SpectrumPanel", "Spectrum"),
+     SpectrumView::kTrace},
+    {QT_TRANSLATE_NOOP("ddd::gui::SpectrumPanel", "Spectrogram"),
+     SpectrumView::kSpectrogram},
 };
 
 struct AveragingChoice {
@@ -103,10 +105,10 @@ struct AveragingChoice {
 // of gloss were 184 pixels of the panel's minimum width at all times. The gloss
 // is in the tooltip, where the rest of this panel's explaining is done.
 constexpr AveragingChoice kAveragingChoices[] = {
-    {"None", 0.0},
-    {"Light", 0.3},
-    {"Medium", 0.6},
-    {"Heavy", 0.85},
+    {QT_TRANSLATE_NOOP("ddd::gui::SpectrumPanel", "None"), 0.0},
+    {QT_TRANSLATE_NOOP("ddd::gui::SpectrumPanel", "Light"), 0.3},
+    {QT_TRANSLATE_NOOP("ddd::gui::SpectrumPanel", "Medium"), 0.6},
+    {QT_TRANSLATE_NOOP("ddd::gui::SpectrumPanel", "Heavy"), 0.85},
 };
 
 struct ContrastChoice {

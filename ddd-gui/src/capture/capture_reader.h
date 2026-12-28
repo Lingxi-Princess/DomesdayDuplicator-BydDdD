@@ -28,10 +28,11 @@ namespace ddd::capture {
 // test pattern counts in, so the ramp check in test_pattern_verifier.h is only
 // meaningful there.
 //
-// The two formats this application writes, and only those — see
-// capture_format.h. Nothing the capture application this one replaced wrote is
-// read here: not its ".raw" spelling of the uncompressed format, not the
-// packed 10-bit .lds, not the Ogg-encapsulated .ldf.
+// The three formats this application writes — see capture_format.h. The
+// packed 10-bit .lds is read as well as written so an offline test-data check
+// works on the format the original capture application produced. The old
+// application's ".raw" spelling of the uncompressed format and the
+// Ogg-encapsulated .ldf are still not read.
 //
 // A decimated capture reads back as the samples it holds and nothing else. The
 // rate a file was written at is in a FLAC header's label and in no part of an
@@ -44,6 +45,7 @@ class CaptureReader {
   enum class Format {
     kFlac,
     kSigned16Bit,
+    kLds10Bit,
   };
 
   CaptureReader();

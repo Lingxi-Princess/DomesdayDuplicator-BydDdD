@@ -29,6 +29,7 @@
 #include <filesystem>
 
 #include "capture_controller.h"
+#include "audio_sync.h"
 #include "capture_failure_presenter.h"
 #include "capture_format.h"
 #include "capture_naming.h"
@@ -157,14 +158,20 @@ CapturePanel::CapturePanel(CaptureController* controller, QWidget* parent)
       tr("FLAC — %1").arg(QLatin1String(capture::kCaptureFileSuffix)),
       static_cast<int>(capture::CaptureOutputFormat::kFlac));
   format_combo_->addItem(
+      tr("10-bit packed — %1")
+          .arg(QLatin1String(capture::kLds10BitCaptureFileSuffix)),
+      static_cast<int>(capture::CaptureOutputFormat::kLds10Bit));
+  format_combo_->addItem(
       tr("Uncompressed — %1")
           .arg(QLatin1String(capture::kSigned16BitCaptureFileSuffix)),
       static_cast<int>(capture::CaptureOutputFormat::kSigned16Bit));
   format_combo_->setToolTip(
       tr("FLAC roughly halves the file and carries the capture's provenance in "
-         "its tags. Uncompressed is the same samples with no header and no "
-         "encoder — twice the disk, nothing to keep up with, and nothing in "
-         "the file to say what it is or what rate it was written at."));
+         "its tags. 10-bit packed .lds keeps the converter's ten-bit samples "
+         "in four-per-five-byte groups, the format ld-decode and the original "
+         "Domesday Duplicator GUI use. Uncompressed is the same samples with "
+         "no header and no encoder — twice the disk, and nothing in the file "
+         "to say what it is or what rate it was written at."));
   form->addRow(tr("Format"), format_combo_);
 
   sample_rate_combo_ = new QComboBox(contents);
@@ -239,6 +246,13 @@ CapturePanel::CapturePanel(CaptureController* controller, QWidget* parent)
   free_space_label_->setWordWrap(true);
   form->addRow(tr("Free space"), free_space_label_);
 
+  // The state at a glance. The way into the dialog is a full-width button
+  // below the capture buttons, where it is not lost among the form fields.
+  audio_sync_summary_ = new QLabel(tr("Off"), contents);
+  audio_sync_summary_->setObjectName(QLatin1String(kAudioSyncSummaryName));
+  audio_sync_summary_->setWordWrap(true);
+  form->addRow(tr("Audio sync"), audio_sync_summary_);
+
   layout->addLayout(form);
 
   monitor_button_ = new QPushButton(tr("Start monitoring"), contents);
@@ -259,10 +273,27 @@ CapturePanel::CapturePanel(CaptureController* controller, QWidget* parent)
          "whole side, and see what was written. Needs a player connected."));
   layout->addWidget(automatic_button_);
 
+  // A full-width button, not a link tucked into the form row: the sound-card
+  // synchronization is a headline feature of this Windows edition and has to
+  // be as easy to find as Start capture. Its text names the dialog it opens.
+  audio_sync_button_ = new QPushButton(tr("Audio sync settings…"), contents);
+  audio_sync_button_->setObjectName(QLatin1String(kAudioSyncButtonName));
+  audio_sync_button_->setToolTip(
+      tr("Choose FFmpeg or fmedia, a sound-card input and an audio format. "
+         "The recorder starts with the RF capture and stops when its file "
+         "closes. This is audio only — no video devices are used."));
+  layout->addWidget(audio_sync_button_);
+
   status_label_ = new QLabel(tr("No capture device attached"), contents);
   status_label_->setObjectName(QLatin1String(kStatusLabelName));
   status_label_->setWordWrap(true);
   layout->addWidget(status_label_);
+
+  audio_sync_status_ = new QLabel(contents);
+  audio_sync_status_->setObjectName(QLatin1String(kAudioSyncStatusName));
+  audio_sync_status_->setWordWrap(true);
+  audio_sync_status_->hide();
+  layout->addWidget(audio_sync_status_);
 
   layout->addStretch();
 
@@ -274,6 +305,8 @@ CapturePanel::CapturePanel(CaptureController* controller, QWidget* parent)
           &CapturePanel::OnNamingPressed);
   connect(automatic_button_, &QPushButton::clicked, this,
           &CapturePanel::AutomaticCaptureRequested);
+  connect(audio_sync_button_, &QPushButton::clicked, this,
+          &CapturePanel::AudioSyncRequested);
   connect(duration_reset_button_, &QPushButton::clicked, this,
           &CapturePanel::OnDurationResetPressed);
 
@@ -302,6 +335,10 @@ CapturePanel::CapturePanel(CaptureController* controller, QWidget* parent)
             &CapturePanel::OnMonitoringChanged);
     connect(controller_, &CaptureController::CapturingChanged, this,
             &CapturePanel::OnCapturingChanged);
+    connect(controller_, &CaptureController::AudioSyncStateChanged, this,
+            &CapturePanel::OnAudioSyncStateChanged);
+    connect(controller_, &CaptureController::CaptureFinished, this,
+            [this](const QString&, quint64) { UpdateEnabledState(); });
     connect(controller_, &CaptureController::SettingsChanged, this,
             [this](const CaptureSettings&) { ShowSettings(); });
   }
@@ -350,8 +387,73 @@ void CapturePanel::ShowSettings() {
   loading_ = false;
 
   UpdateNamePlaceholder();
+  RefreshAudioSyncSummary();
   UpdateEnabledState();
   RefreshFreeSpace();
+}
+
+void CapturePanel::RefreshAudioSyncSummary() {
+  if (controller_ == nullptr) {
+    audio_sync_summary_->setText(tr("Off"));
+    return;
+  }
+  const AudioSyncSettings& audio = controller_->settings().audio_sync;
+  if (!audio.enabled) {
+    audio_sync_summary_->setText(tr("Off"));
+    audio_sync_summary_->setToolTip(QString());
+    return;
+  }
+
+  const QString backend =
+      audio.backend == capture::AudioCaptureBackend::kFfmpeg
+          ? QStringLiteral("FFmpeg")
+          : QStringLiteral("fmedia");
+  const QString format =
+      QString::fromStdString(capture::AudioFormatName(audio.format)).toUpper();
+  const QString raw_device = audio.device.trimmed();
+  QString device;
+  if (raw_device.isEmpty() ||
+      (audio.backend == capture::AudioCaptureBackend::kFmedia &&
+       raw_device == QLatin1String("0"))) {
+    device = tr("default input");
+  } else if (audio.backend == capture::AudioCaptureBackend::kFmedia) {
+    device = tr("capture #%1").arg(raw_device);
+  } else {
+    device = raw_device;
+  }
+  const QString summary = tr("%1 · %2 · %3").arg(backend, device, format);
+  audio_sync_summary_->setText(summary);
+  audio_sync_summary_->setToolTip(summary);
+  ApplyAudioSyncButtonStyle();
+}
+
+void CapturePanel::ApplyAudioSyncButtonStyle() {
+  const bool dark = theme_tokens::IsDarkPalette(palette());
+  const bool enabled =
+      controller_ != nullptr && controller_->settings().audio_sync.enabled;
+  audio_sync_button_->setStyleSheet(
+      enabled ? ActiveButtonStyle(theme_tokens::PlotColor(
+                                      theme_tokens::PlotColorToken::kMonitoringActive,
+                                      dark),
+                                  natural_button_height_)
+              : QString());
+}
+
+void CapturePanel::OnAudioSyncStateChanged(bool active, const QString& message) {
+  Q_UNUSED(active);
+  if (message.isEmpty()) {
+    audio_sync_status_->clear();
+    audio_sync_status_->hide();
+  } else {
+    audio_sync_status_->setText(message);
+    audio_sync_status_->show();
+  }
+  if (controller_ != nullptr && controller_->starting_audio_capture()) {
+    capture_button_->setText(tr("Starting audio…"));
+  } else if (!capturing_) {
+    capture_button_->setText(tr("Start capture"));
+  }
+  UpdateEnabledState();
 }
 
 void CapturePanel::UpdateNamePlaceholder() {
@@ -639,6 +741,7 @@ void CapturePanel::changeEvent(QEvent* event) {
   if (event != nullptr && event->type() == QEvent::PaletteChange) {
     ApplyButtonColours();
     ApplyNamingAttention();
+    ApplyAudioSyncButtonStyle();
   }
 }
 
@@ -665,6 +768,8 @@ void CapturePanel::OnCapturingChanged(bool capturing,
   ApplyButtonColours();
 
   if (capturing) {
+    audio_sync_status_->clear();
+    audio_sync_status_->hide();
     // The whole path, not just the name. Somebody who has just started a
     // forty-minute capture should be able to see that it is going to the drive
     // they meant without leaving the application.
@@ -714,6 +819,8 @@ void CapturePanel::UpdateEnabledState() {
   const bool have_usable_device = selected != nullptr &&
                                   selected->is_application() &&
                                   selected->CanCarryCapture();
+  const bool audio_busy =
+      controller_ != nullptr && controller_->AudioSyncBusy();
 
   // Not while a capture is running, and this is the whole of the fix for a
   // button that used to throw away the recording.
@@ -727,7 +834,7 @@ void CapturePanel::UpdateEnabledState() {
   // Disabled rather than made to ask "are you sure": the capture already has a
   // stop of its own, and stopping it leaves the stream running, so there is
   // never anything a user wanted that this route was the only way to.
-  monitor_button_->setEnabled(!capturing_ &&
+  monitor_button_->setEnabled(!capturing_ && !audio_busy &&
                               (monitoring_ || have_usable_device));
   monitor_button_->setToolTip(
       capturing_
@@ -738,16 +845,18 @@ void CapturePanel::UpdateEnabledState() {
 
   // Capture can be started from idle — it starts the stream itself — so the
   // same condition governs it.
-  capture_button_->setEnabled(capturing_ || have_usable_device);
+  capture_button_->setEnabled(capturing_ ||
+                              (have_usable_device && !audio_busy));
 
   // The automatic path needs both pieces of equipment, and not a capture
   // already running: it drives the player and the engine together, and there is
   // one of each.
   automatic_button_->setEnabled(automatic_available_ && have_usable_device &&
-                                !capturing_);
+                                !capturing_ && !audio_busy);
 
-  format_combo_->setEnabled(!capturing_);
-  name_edit_->setEnabled(!capturing_ && !test_mode_);
+  format_combo_->setEnabled(!capturing_ && !audio_busy);
+  name_edit_->setEnabled(!capturing_ && !audio_busy && !test_mode_);
+  audio_sync_button_->setEnabled(!capturing_ && !audio_busy);
 
   // Locked from the moment monitoring starts, on the same terms as test mode
   // and for the same reason: it is written to the device's decimation register
@@ -764,7 +873,8 @@ void CapturePanel::UpdateEnabledState() {
   // Nothing to compress in the uncompressed format, so the level stops being a
   // setting rather than becoming one that is quietly ignored.
   compression_spin_->setEnabled(
-      !capturing_ && format_combo_->currentData().toInt() ==
+      !capturing_ && !audio_busy &&
+      format_combo_->currentData().toInt() ==
                          static_cast<int>(capture::CaptureOutputFormat::kFlac));
 
   // These three are read as the capture runs rather than when it starts, so all

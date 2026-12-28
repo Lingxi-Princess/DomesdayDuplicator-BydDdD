@@ -132,7 +132,7 @@ TEST_F(AnalysisCliTest, AFileThatIsNotThereExitsTwo) {
 }
 
 TEST_F(AnalysisCliTest, AnExtensionThisApplicationDoesNotReadExitsTwo) {
-  const std::filesystem::path path = directory_ / "capture.lds";
+  const std::filesystem::path path = directory_ / "capture.mp3";
   {
     std::ofstream file(path, std::ios::binary);
     file << "not a capture";

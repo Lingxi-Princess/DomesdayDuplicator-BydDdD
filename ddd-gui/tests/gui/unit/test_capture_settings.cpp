@@ -237,7 +237,7 @@ TEST_F(CaptureSettingsTest, TheDefaultsAreCompressedAndUndecimated) {
   EXPECT_EQ(settings.decimation_factor, capture::kUndecimatedFactor);
 }
 
-// Both persisted, unlike test mode: somebody capturing tape wants half rate
+  // All persisted, unlike test mode: somebody capturing tape wants half rate
 // every session, and being asked again each time is how a setting ends up
 // ignored.
 TEST_F(CaptureSettingsTest, TheFormatAndTheRateSurviveARestart) {
@@ -249,6 +249,11 @@ TEST_F(CaptureSettingsTest, TheFormatAndTheRateSurviveARestart) {
   const CaptureSettings loaded = LoadCaptureSettings();
   EXPECT_EQ(loaded.output_format, capture::CaptureOutputFormat::kSigned16Bit);
   EXPECT_EQ(loaded.decimation_factor, capture::kTapeDecimationFactor);
+
+  saved.output_format = capture::CaptureOutputFormat::kLds10Bit;
+  SaveCaptureSettings(saved);
+  EXPECT_EQ(LoadCaptureSettings().output_format,
+            capture::CaptureOutputFormat::kLds10Bit);
 }
 
 // Not clamped to the nearest value, because there is no nearest sensible one: a
@@ -268,7 +273,7 @@ TEST_F(CaptureSettingsTest, AnUnwritableDecimationFactorReadsAsEverySample) {
 TEST_F(CaptureSettingsTest, AnUnknownFormatNameReadsAsTheDefault) {
   QSettings store;
   store.setValue(QStringLiteral("capture/output_format"),
-                 QStringLiteral("lds"));
+                 QStringLiteral("nonsense"));
   EXPECT_EQ(LoadCaptureSettings().output_format,
             capture::CaptureOutputFormat::kFlac);
 }
@@ -300,6 +305,14 @@ TEST_F(CaptureSettingsTest, TheDiskRateFollowsTheFormatAndTheRate) {
   EXPECT_DOUBLE_EQ(raw, static_cast<double>(capture::kWireBytesPerSecond));
   EXPECT_GT(raw, flac);
 
+  settings.output_format = capture::CaptureOutputFormat::kLds10Bit;
+  const double lds = settings.EstimatedBytesPerSecond();
+  EXPECT_DOUBLE_EQ(lds, static_cast<double>(capture::kWireBytesPerSecond) *
+                            10.0 / 16.0);
+  EXPECT_LT(lds, raw);
+  EXPECT_GT(lds, flac);
+
+  settings.output_format = capture::CaptureOutputFormat::kSigned16Bit;
   settings.decimation_factor = capture::kTapeDecimationFactor;
   EXPECT_DOUBLE_EQ(settings.EstimatedBytesPerSecond(), raw / 2.0);
 }
@@ -334,6 +347,53 @@ TEST_F(CaptureSettingsTest, TheGainIsNotPassedToTheEngine) {
   EXPECT_EQ(with.small_transfers, without.small_transfers);
   EXPECT_EQ(with.transfer_queue_bytes, without.transfer_queue_bytes);
   EXPECT_EQ(with.discard_slots, without.discard_slots);
+}
+
+TEST_F(CaptureSettingsTest, SynchronizedAudioIsOffByDefaultAndPersistsInFull) {
+  const CaptureSettings defaults = LoadCaptureSettings();
+  EXPECT_FALSE(defaults.audio_sync.enabled);
+  EXPECT_EQ(defaults.audio_sync.backend, capture::AudioCaptureBackend::kFfmpeg);
+  EXPECT_EQ(defaults.audio_sync.format, capture::AudioCaptureFormat::kFlac);
+  EXPECT_EQ(defaults.audio_sync.sample_rate_hz, 0);
+  EXPECT_EQ(defaults.audio_sync.channels, 0);
+
+  CaptureSettings saved;
+  saved.audio_sync.enabled = true;
+  saved.audio_sync.backend = capture::AudioCaptureBackend::kFmedia;
+  saved.audio_sync.format = capture::AudioCaptureFormat::kWav;
+  saved.audio_sync.device = QStringLiteral("2");
+  saved.audio_sync.sample_rate_hz = 48000;
+  saved.audio_sync.channels = 1;
+  SaveCaptureSettings(saved);
+
+  const CaptureSettings loaded = LoadCaptureSettings();
+  EXPECT_TRUE(loaded.audio_sync.enabled);
+  EXPECT_EQ(loaded.audio_sync.backend, capture::AudioCaptureBackend::kFmedia);
+  EXPECT_EQ(loaded.audio_sync.format, capture::AudioCaptureFormat::kWav);
+  EXPECT_EQ(loaded.audio_sync.device, QStringLiteral("2"));
+  EXPECT_EQ(loaded.audio_sync.sample_rate_hz, 48000);
+  EXPECT_EQ(loaded.audio_sync.channels, 1);
+  EXPECT_TRUE(loaded.audio_sync == saved.audio_sync);
+
+  saved.audio_sync.device = QStringLiteral("a different capture card");
+  SaveCaptureSettings(saved);
+  const CaptureSettings reloaded = LoadCaptureSettings();
+  EXPECT_EQ(reloaded.audio_sync.device, saved.audio_sync.device);
+  EXPECT_FALSE(reloaded.audio_sync == loaded.audio_sync);
+}
+
+TEST_F(CaptureSettingsTest, NonsensicalAudioSyncValuesFallBackSafely) {
+  QSettings store;
+  store.setValue(QStringLiteral("audio_sync/backend"), QStringLiteral("unknown"));
+  store.setValue(QStringLiteral("audio_sync/format"), QStringLiteral("exe"));
+  store.setValue(QStringLiteral("audio_sync/sample_rate_hz"), 12345);
+  store.setValue(QStringLiteral("audio_sync/channels"), 7);
+
+  const AudioSyncSettings audio = LoadCaptureSettings().audio_sync;
+  EXPECT_EQ(audio.backend, capture::AudioCaptureBackend::kFfmpeg);
+  EXPECT_EQ(audio.format, capture::AudioCaptureFormat::kFlac);
+  EXPECT_EQ(audio.sample_rate_hz, 0);
+  EXPECT_EQ(audio.channels, 0);
 }
 
 }  // namespace

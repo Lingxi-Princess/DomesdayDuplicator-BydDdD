@@ -122,6 +122,7 @@ class MainWindow : public QMainWindow {
   // What the disc is, for the file name and the sidecar. Opened from the
   // Capture panel's button, and built here because it needs both controllers.
   void ShowNamingDialog();
+  void ShowAudioSyncDialog();
 
   void ShowAboutDialog();
   void ShowFirmwareDialog();

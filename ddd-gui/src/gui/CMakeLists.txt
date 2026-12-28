@@ -16,6 +16,10 @@ add_library(ddd_gui_lib STATIC
     analysis_cli.cpp
     analysis_dialog.cpp
     analysis_worker.cpp
+    audio_capture_session.cpp
+    audio_device_probe.cpp
+    audio_sync_dialog.cpp
+    audio_tool.cpp
     auto_capture_controller.cpp
     auto_capture_wizard.cpp
     application_logger.cpp
@@ -62,11 +66,13 @@ add_library(ddd_gui_lib STATIC
     statistics_presenter.cpp
     theme_controller.cpp
     theme_manager.cpp
+    translation_catalog.cpp
     update_page.cpp
     update_step_list.cpp
     update_steps.cpp
     update_text.cpp
     update_worker.cpp
+    interface_language.cpp
     waveform_panel.cpp
 )
 

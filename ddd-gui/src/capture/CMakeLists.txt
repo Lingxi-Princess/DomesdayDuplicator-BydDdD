@@ -36,6 +36,7 @@ endif()
 
 add_library(ddd_capture STATIC
     ${ddd_capture_usb_sources}
+    audio_sync.cpp
     boot_image.cpp
     capture_format.cpp
     capture_metadata.cpp
@@ -61,6 +62,7 @@ add_library(ddd_capture STATIC
     log_format.cpp
     log_options.cpp
     logger.cpp
+    lds_sink.cpp
     memory_lock.cpp
     minisign_verify.cpp
     monitor_tap.cpp

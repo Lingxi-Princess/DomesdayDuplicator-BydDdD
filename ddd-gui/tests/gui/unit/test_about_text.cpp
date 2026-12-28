@@ -72,6 +72,14 @@ TEST(AboutTextTest, NamesTheAuthorAndTheCopyright) {
       << "About text carries no copyright notice";
 }
 
+TEST(AboutTextTest, CreditsTheWindowsEnhancedEditionBuildAndModification) {
+  const QString text = AboutText();
+  EXPECT_TRUE(text.contains(QString::fromUtf8("灵希公主")));
+  EXPECT_TRUE(text.contains(QStringLiteral("Lingxi-Princess")));
+  EXPECT_TRUE(text.contains(QStringLiteral("DeepSeek Harness")));
+  EXPECT_TRUE(text.contains(QStringLiteral("compiled and modified")));
+}
+
 TEST(AboutTextTest, CarriesTheNoticesTheLicenceAsksFor) {
   // The GPL asks an interactive program to show appropriate legal notices: the
   // copyright, the licence, and the absence of a warranty. The About dialog is

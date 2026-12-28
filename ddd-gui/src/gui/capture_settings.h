@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "audio_sync.h"
 #include "capture_format.h"
 #include "capture_naming.h"
 #include "disk_buffer_ring.h"
@@ -24,6 +25,35 @@
 #include "usb_device.h"
 
 namespace ddd::gui {
+
+// Optional sound-card capture that runs alongside the RF capture. It is a
+// separate clock domain from the Duplicator: the application starts the
+// recorder first, starts RF when the recorder reports ready, and stops the
+// recorder once the RF sink has closed. The measured wall-clock anchors go in
+// the .ddd.yaml sidecar; this struct is only the persisted choice of how.
+struct AudioSyncSettings {
+  bool enabled = false;
+  capture::AudioCaptureBackend backend = capture::AudioCaptureBackend::kFfmpeg;
+  capture::AudioCaptureFormat format = capture::AudioCaptureFormat::kFlac;
+
+  // DirectShow device name for FFmpeg, numeric capture id for fmedia. Empty
+  // means "not chosen yet"; the settings widget selects a default when it can.
+  QString device;
+
+  // Zero means leave the device's own format alone.
+  int sample_rate_hz = 0;
+  int channels = 0;
+
+  bool operator==(const AudioSyncSettings& other) const {
+    return enabled == other.enabled && backend == other.backend &&
+           format == other.format && device == other.device &&
+           sample_rate_hz == other.sample_rate_hz &&
+           channels == other.channels;
+  }
+  bool operator!=(const AudioSyncSettings& other) const {
+    return !(*this == other);
+  }
+};
 
 // Everything the user can change about how a capture runs.
 //
@@ -62,6 +92,12 @@ struct CaptureSettings {
   // and an application that silently started in test mode because of something
   // the user did last week would produce a capture full of ramps.
   bool test_mode = false;
+
+  // Sound-card audio recorded in step with the RF capture, using FFmpeg or
+  // fmedia. Off by default, like player control: nothing opens a capture
+  // device until a user asks for it. Saved once enabled because it describes a
+  // recording setup rather than a single capture.
+  AudioSyncSettings audio_sync;
 
   // --- Where a capture goes ------------------------------------------------
 
@@ -152,6 +188,7 @@ struct CaptureSettings {
            transfer_queue_bytes == other.transfer_queue_bytes &&
            front_end_gain_switches == other.front_end_gain_switches &&
            test_mode == other.test_mode &&
+           audio_sync == other.audio_sync &&
            capture_directory == other.capture_directory &&
            capture_name == other.capture_name && naming == other.naming &&
            output_format == other.output_format &&

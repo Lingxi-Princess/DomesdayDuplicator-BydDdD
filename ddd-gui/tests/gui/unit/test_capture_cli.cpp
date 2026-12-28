@@ -218,7 +218,7 @@ TEST(CaptureCliTest, ADurationLimitBeyondADayIsRefused) {
   EXPECT_FALSE(parsed.error.isEmpty());
 }
 
-TEST(CaptureCliTest, BothOutputFormatsAreAccepted) {
+TEST(CaptureCliTest, AllOutputFormatsAreAccepted) {
   const Parsed flac =
       Parse({QStringLiteral("--output-format"), QStringLiteral("flac")});
   ASSERT_TRUE(flac.ok()) << flac.error.toStdString();
@@ -232,6 +232,13 @@ TEST(CaptureCliTest, BothOutputFormatsAreAccepted) {
   EXPECT_EQ(raw.options.output_format,
             std::optional<capture::CaptureOutputFormat>(
                 capture::CaptureOutputFormat::kSigned16Bit));
+
+  const Parsed lds =
+      Parse({QStringLiteral("--output-format"), QStringLiteral("lds")});
+  ASSERT_TRUE(lds.ok()) << lds.error.toStdString();
+  EXPECT_EQ(lds.options.output_format,
+            std::optional<capture::CaptureOutputFormat>(
+                capture::CaptureOutputFormat::kLds10Bit));
 }
 
 // The settings loader reads anything it does not recognise as FLAC, because a

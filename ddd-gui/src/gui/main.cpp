@@ -15,6 +15,7 @@
 #include <QLoggingCategory>
 #include <QString>
 #include <QTextStream>
+#include <QTimer>
 #include <memory>
 #include <optional>
 #include <string>
@@ -40,6 +41,7 @@
 #include "signal_watcher.h"
 #include "spdlog_logger.h"
 #include "theme_controller.h"
+#include "interface_language.h"
 #include "usb_device.h"
 #include "version.h"
 
@@ -179,9 +181,13 @@ int main(int argc, char* argv[]) {
   // Unconditional, and not only for the window: a headless capture reads the
   // same settings file, and one that read a different one would capture with
   // settings nobody had ever chosen.
-  QCoreApplication::setOrganizationName(QStringLiteral("Domesday86"));
-  QCoreApplication::setOrganizationDomain(QStringLiteral("domesday86.com"));
-  QCoreApplication::setApplicationName(QStringLiteral("ddd-gui"));
+  // This Windows edition keeps its settings under its own name so it can sit
+  // beside the original application without changing that application's
+  // choices. The organization and application names are read before any
+  // QSettings object exists.
+  QCoreApplication::setOrganizationName(QStringLiteral("BydDdD"));
+  QCoreApplication::setOrganizationDomain(QStringLiteral("bydddd.local"));
+  QCoreApplication::setApplicationName(QStringLiteral("BydDdD"));
 
   if (!core_only) {
     QApplication::setWindowIcon(ddd::gui::ApplicationIcon());
@@ -191,11 +197,23 @@ int main(int argc, char* argv[]) {
   // and reject an artefact that reports "unknown", which is what a build with
   // no commit to name says.
   const std::string commit(ddd::capture::Commit());
+  // Same build stamp format as the original: --version prints the application
+  // name followed by the commit. The reference build is bb2e11aa; the
+  // enhanced edition is identified by its display name, while this line stays
+  // aligned with the original application and bench firmware.
   QCoreApplication::setApplicationVersion(QString::fromStdString(commit));
+
+  // The language is selected before any widget exists. Qt asks the installed
+  // translators for every tr() and QCoreApplication::translate() from here on,
+  // so the first window is already whole rather than half retranslated.
+  if (!core_only) {
+    ddd::gui::InstallUiTranslators(*app, ddd::gui::LoadUiLanguageSetting());
+  }
 
   QCommandLineParser parser;
   parser.setApplicationDescription(
-      QStringLiteral("Capture application for the Domesday Duplicator"));
+      QStringLiteral("BydDdD 3.2.0 Enhanced — capture application for the "
+                     "Domesday Duplicator"));
   parser.addHelpOption();
   parser.addVersionOption();
 
@@ -250,10 +268,38 @@ int main(int argc, char* argv[]) {
                      "formed and nothing about where it came from."));
   parser.addOption(development_key_option);
 
+  const QCommandLineOption language_option(
+      QStringLiteral("language"),
+      QStringLiteral("Use English, Simplified Chinese or the system language "
+                     "for the interface: en, zh_CN or auto. Saved for the next "
+                     "start."),
+      QStringLiteral("language"));
+  parser.addOption(language_option);
+
+  const QCommandLineOption ui_snapshot_option(
+      QStringLiteral("ui-snapshot"),
+      QStringLiteral("Save a PNG of the main window after it opens, then exit."),
+      QStringLiteral("png"));
+  parser.addOption(ui_snapshot_option);
+
   const ddd::gui::CaptureCliOptionSet capture_options =
       ddd::gui::AddCaptureCliOptions(parser);
 
   parser.process(*app);
+
+  if (!core_only && parser.isSet(language_option)) {
+    bool recognised = false;
+    const ddd::gui::UiLanguage language = ddd::gui::UiLanguageFromToken(
+        parser.value(language_option), &recognised);
+    if (!recognised) {
+      QTextStream(stderr)
+          << "Unknown --language '" << parser.value(language_option)
+          << "'. Use en, zh_CN or auto.\n";
+      return 1;
+    }
+    ddd::gui::SaveUiLanguageSetting(language);
+    ddd::gui::InstallUiTranslators(*app, language);
+  }
 
   // Before the logger, the theme and the window, so that nothing about this
   // path depends on a display being available. On Windows the output goes to
@@ -399,6 +445,18 @@ int main(int argc, char* argv[]) {
         "(--dev-update-key).");
   }
   window.show();
+
+  // A small, non-interactive way to verify the rendered window on a build
+  // machine: it uses the same Qt painting path as the live window, waits one
+  // event-loop turn so layouts settle, writes the PNG, and exits normally.
+  if (parser.isSet(ui_snapshot_option)) {
+    window.resize(1480, 960);
+    const QString snapshot_path = parser.value(ui_snapshot_option);
+    QTimer::singleShot(600, &window, [&window, snapshot_path] {
+      const bool saved = window.grab().save(snapshot_path, "PNG");
+      QCoreApplication::exit(saved ? 0 : 3);
+    });
+  }
 
   logger.Info("Capture application started.");
 

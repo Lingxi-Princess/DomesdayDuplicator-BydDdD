@@ -45,10 +45,18 @@ struct QueueChoice {
 };
 
 constexpr QueueChoice kQueueChoices[] = {
-    {size_t{64} << 20, "64 MB — 0.8 seconds of slack"},
-    {size_t{128} << 20, "128 MB — 1.6 seconds of slack"},
-    {size_t{256} << 20, "256 MB — 3.2 seconds of slack (default)"},
-    {size_t{512} << 20, "512 MB — 6.5 seconds of slack"},
+    {size_t{64} << 20,
+     QT_TRANSLATE_NOOP("ddd::gui::SettingsDialog",
+                       "64 MB — 0.8 seconds of slack")},
+    {size_t{128} << 20,
+     QT_TRANSLATE_NOOP("ddd::gui::SettingsDialog",
+                       "128 MB — 1.6 seconds of slack")},
+    {size_t{256} << 20,
+     QT_TRANSLATE_NOOP("ddd::gui::SettingsDialog",
+                       "256 MB — 3.2 seconds of slack (default)")},
+    {size_t{512} << 20,
+     QT_TRANSLATE_NOOP("ddd::gui::SettingsDialog",
+                       "512 MB — 6.5 seconds of slack")},
 };
 
 QString ToQString(std::string_view text) {

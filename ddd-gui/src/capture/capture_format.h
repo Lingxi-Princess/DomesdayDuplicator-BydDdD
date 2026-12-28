@@ -17,8 +17,9 @@
 
 namespace ddd::capture {
 
-// This application writes native FLAC, and uncompressed signed 16-bit for
-// anyone who would rather spend disk than CPU.
+// This application writes native FLAC, uncompressed signed 16-bit for anyone
+// who would rather spend disk than CPU, and packed 10-bit .lds for ld-decode
+// and the rest of the LaserDisc RF toolchain.
 //
 // The historical .ldf is FLAC inside an Ogg container, and the encapsulation
 // was a workaround for FLAC limitations that were fixed years ago. Dropping it
@@ -27,10 +28,11 @@ namespace ddd::capture {
 // (lddecode/utils.py), while general audio editors — Tenacity, Audacity —
 // import native FLAC and cannot open Ogg FLAC at all.
 //
-// The packed 10-bit .lds and the Ogg .ldf are neither written nor read here.
-// They were the output of the capture application this one replaced, which has
-// been removed from the repository; carrying a decoder for them into a format
-// nothing new is written in would be duplication for its own sake.
+// The packed 10-bit .lds is the original Domesday Duplicator capture format:
+// four unsigned converter codes in five bytes, with no header. It is written
+// directly from the ten-bit wire values without the s16 widening step, so it
+// is lossless and a little over half the size of the uncompressed s16 file.
+// The Ogg .ldf is still neither written nor read here.
 
 // What a capture is written as.
 enum class CaptureOutputFormat {
@@ -47,6 +49,13 @@ enum class CaptureOutputFormat {
   // it came from, so the provenance a FLAC capture carries in its tags is
   // simply lost — which is why this is an option and not the default.
   kSigned16Bit,
+
+  // Packed 10-bit unsigned samples, four per five bytes, in the layout
+  // ld-decode accepts as ".lds". There is no container and no header; the
+  // capture's .ddd.yaml sidecar carries the rate and provenance. This is what
+  // the original Domesday Duplicator GUI wrote and what many preservation
+  // workflows still expect as their RF input.
+  kLds10Bit,
 };
 
 // The rate stamped into a FLAC header.
@@ -109,9 +118,14 @@ inline constexpr const char* kCaptureFileSuffix = ".ddd.flac";
 // read out of a headerless file is what its name says is in it.
 inline constexpr const char* kSigned16BitCaptureFileSuffix = ".ddd.s16";
 
+// The already-standard LaserDisc Sample suffix. No ".ddd" is inserted: every
+// existing .lds consumer addresses these files by their .lds extension.
+inline constexpr const char* kLds10BitCaptureFileSuffix = ".lds";
+
 // Extensions the reader recognises, without the leading dot.
 inline constexpr const char* kFlacExtension = "flac";
 inline constexpr const char* kSigned16BitExtension = "s16";
+inline constexpr const char* kLds10BitExtension = "lds";
 
 // The suffix a capture in this format is written with.
 const char* CaptureFileSuffix(CaptureOutputFormat format);

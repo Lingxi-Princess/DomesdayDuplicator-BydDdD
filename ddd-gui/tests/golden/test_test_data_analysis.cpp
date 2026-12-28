@@ -20,6 +20,7 @@
 
 #include "capture_format.h"
 #include "flac_writer.h"
+#include "lds_sink.h"
 #include "sample_format.h"
 #include "synthetic_source.h"
 #include "test_data_analysis.h"
@@ -112,6 +113,21 @@ void WriteFlac(const std::filesystem::path& path,
 // Long enough for the ramp to wrap several times, so a pass is worth something.
 constexpr size_t kLongEnoughToWrap = size_t{SyntheticSource::kRampLength} * 5;
 
+void WriteLds(const std::filesystem::path& path,
+              const std::vector<uint16_t>& values) {
+  std::vector<uint8_t> wire;
+  wire.reserve(values.size() * kBytesPerSample);
+  for (const uint16_t value : values) {
+    wire.push_back(static_cast<uint8_t>(value & 0xFF));
+    wire.push_back(static_cast<uint8_t>((value >> 8) & 0xFF));
+  }
+
+  LdsSink sink;
+  ASSERT_TRUE(sink.Open(path)) << sink.LastError();
+  ASSERT_TRUE(sink.Write(wire.data(), values.size())) << sink.LastError();
+  ASSERT_TRUE(sink.Finish()) << sink.LastError();
+}
+
 // clang-tidy cannot see through a gtest assertion, so the optionals are read
 // through a fallback that cannot be the right answer. A test that passed
 // because the value was absent would read 0 here and fail on the comparison.
@@ -197,7 +213,7 @@ TEST(TestDataAnalysisTest, AFileThatIsNotThereIsNoVerdict) {
 // different answers, and a script driving the T5 gate has to tell them apart —
 // one means fix the command line, the other means the hardware is faulty.
 TEST(TestDataAnalysisTest, AnExtensionThisApplicationDoesNotReadIsNoVerdict) {
-  const TemporaryFile file(".lds");
+  const TemporaryFile file(".mp3");
   {
     std::ofstream stream(file.path(), std::ios::binary);
     stream << "not a capture";
@@ -224,6 +240,23 @@ TEST(TestDataAnalysisTest, TheSameVerdictComesBackThroughAWrittenFlacFile) {
   ASSERT_TRUE(analysis.sequence_length.has_value());
   EXPECT_EQ(RecordedLength(analysis.sequence_length),
             SyntheticSource::kRampLength);
+}
+
+TEST(TestDataAnalysisTest, APackedTenBitLdsFileIsReadAndGetsTheSameVerdict) {
+  const TemporaryFile file(".lds");
+  const size_t count = ((kLongEnoughToWrap + 3) / 4) * 4;
+  ASSERT_NO_FATAL_FAILURE(WriteLds(file.path(), Ramp(count)));
+
+  const TestDataAnalysis analysis = AnalyseTestData(file.path());
+  EXPECT_EQ(analysis.outcome, TestDataAnalysis::Outcome::kPassed);
+  EXPECT_EQ(analysis.ExitCode(), 0);
+  EXPECT_EQ(analysis.samples_checked, count);
+
+  ASSERT_NO_FATAL_FAILURE(
+      WriteLds(file.path(), Ramp(count, 3000)));
+  const TestDataAnalysis broken = AnalyseTestData(file.path());
+  EXPECT_EQ(broken.outcome, TestDataAnalysis::Outcome::kFailed);
+  EXPECT_EQ(broken.ExitCode(), 1);
 }
 
 // The check that makes this worth doing offline at all. The live verifier sees

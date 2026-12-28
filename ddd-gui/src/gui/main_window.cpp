@@ -30,6 +30,7 @@
 #include "amplitude_panel.h"
 #include "analysis_dialog.h"
 #include "application_logger.h"
+#include "audio_sync_dialog.h"
 #include "auto_capture_controller.h"
 #include "auto_capture_wizard.h"
 #include "board_bringup_wizard.h"
@@ -54,6 +55,7 @@
 #include "theme_controller.h"
 #include "usb_device_info.h"
 #include "version.h"
+#include "interface_language.h"
 #include "waveform_panel.h"
 
 namespace ddd::gui {
@@ -77,7 +79,7 @@ MainWindow::MainWindow(ThemeController* theme_controller,
       player_controller_(player_controller),
       auto_capture_controller_(auto_capture_controller),
       log_model_(new LogMessageModel(this)) {
-  setWindowTitle(tr("Domesday Duplicator"));
+  setWindowTitle(tr("BydDdD 3.2.0 Enhanced"));
 
   // Log records arrive from whichever thread produced them; AutoConnection
   // makes the delivery queued when that is not this one, so the model is only
@@ -282,6 +284,8 @@ void MainWindow::BuildCaptureDock() {
           &MainWindow::ShowNamingDialog);
   connect(panel, &CapturePanel::AutomaticCaptureRequested, this,
           &MainWindow::ShowAutoCaptureWizard);
+  connect(panel, &CapturePanel::AudioSyncRequested, this,
+          &MainWindow::ShowAudioSyncDialog);
 
   // The panel is told whether a player is there rather than reaching for one,
   // so it stays ignorant of what a player is. Both the initial state and every
@@ -310,6 +314,19 @@ void MainWindow::ShowNamingDialog() {
   // disc is, and the panel knows nothing about a player.
   CaptureNamingDialog dialog(capture_controller_, player_controller_, this);
   dialog.exec();
+}
+
+void MainWindow::ShowAudioSyncDialog() {
+  if (capture_controller_ == nullptr) {
+    return;
+  }
+  AudioSyncDialog dialog(capture_controller_->settings().audio_sync, this);
+  if (dialog.exec() != QDialog::Accepted) {
+    return;
+  }
+  CaptureSettings settings = capture_controller_->settings();
+  settings.audio_sync = dialog.Settings();
+  capture_controller_->SetSettings(settings);
 }
 
 void MainWindow::BuildStatisticsDock() {
@@ -424,7 +441,42 @@ void MainWindow::BuildMenus() {
     theme_group->addAction(action);
     const ThemeManager::Mode mode = entry.mode;
     connect(action, &QAction::triggered, this,
-            [this, mode] { theme_controller_->SetMode(mode); });
+             [this, mode] { theme_controller_->SetMode(mode); });
+  }
+
+  QMenu* language_menu = view_menu->addMenu(tr("&Language"));
+  auto* language_group = new QActionGroup(language_menu);
+  language_group->setExclusive(true);
+  const UiLanguage saved_language = LoadUiLanguageSetting();
+  const struct {
+    UiLanguage language;
+    QString label;
+    QString description;
+  } language_entries[] = {
+      {UiLanguage::kAuto, tr("Follow &system"),
+       tr("Use Chinese on a Chinese Windows desktop, English otherwise")},
+      {UiLanguage::kEnglish, QStringLiteral("English"),
+       tr("Use the English interface")},
+      {UiLanguage::kSimplifiedChinese, QStringLiteral("简体中文"),
+       tr("Use the Simplified Chinese interface")},
+  };
+  for (const auto& entry : language_entries) {
+    QAction* action = language_menu->addAction(entry.label);
+    action->setCheckable(true);
+    action->setChecked(saved_language == entry.language);
+    action->setToolTip(entry.description);
+    language_group->addAction(action);
+    const UiLanguage language = entry.language;
+    connect(action, &QAction::triggered, this, [this, language] {
+      const UiLanguage before = LoadUiLanguageSetting();
+      SaveUiLanguageSetting(language);
+      if (before != language) {
+        QMessageBox::information(
+            this, tr("Language saved"),
+            tr("The interface language will change after BydDdD is closed "
+               "and opened again."));
+      }
+    });
   }
 
   BuildToolsMenu();
@@ -551,6 +603,16 @@ void MainWindow::BuildToolsMenu() {
   // them — it is the opposite: it replaces the signal with a ramp and produces
   // a file with no recording in it at all.
   QMenu* tools_menu = menuBar()->addMenu(tr("&Tools"));
+
+  // The full-width Capture-panel button is the primary way in; this is the
+  // menu route for someone who looks in Tools first. Tools keeps its rule of
+  // submenus only, so it is a small Audio submenu at the top.
+  QMenu* const audio_menu = tools_menu->addMenu(tr("&Audio"));
+  QAction* const audio_sync_action = audio_menu->addAction(
+      tr("&Synchronized audio…"), this, &MainWindow::ShowAudioSyncDialog);
+  audio_sync_action->setStatusTip(
+      tr("Choose FFmpeg or fmedia and a sound-card input to record alongside "
+         "RF capture — audio only"));
 
   // Three submenus and nothing loose, so the menu is a list of the things on
   // the bench rather than a column of entries at two different altitudes. The

@@ -207,6 +207,55 @@ void WriteDisc(YamlWriter& yaml, const DiscScan& disc) {
   yaml.EndMapping();
 }
 
+void WriteAudioSync(YamlWriter& yaml, const AudioSyncInfo& audio) {
+  yaml.BeginMapping("audio_sync");
+  yaml.StringIfPresent("backend", audio.backend);
+  yaml.StringIfPresent("format", audio.format);
+  yaml.StringIfPresent("file", audio.file_name);
+
+  // The raw device id/name is the one that can be handed back to the backend.
+  // It is kept verbatim rather than translated, for the same reason the capture
+  // name is: this document is read by programs as well as people.
+  yaml.StringIfPresent("device", audio.device);
+  if (audio.sample_rate_hz != 0) {
+    yaml.Unsigned("sample_rate_hz", audio.sample_rate_hz);
+  }
+  if (audio.channels != 0) {
+    yaml.Unsigned("channels", audio.channels);
+  }
+  yaml.Boolean("started", audio.started);
+  yaml.Boolean("completed", audio.completed);
+  yaml.StringIfPresent("status", audio.status);
+  yaml.StringIfPresent("detail", audio.detail);
+  if (audio.launched_unix_ms != 0) {
+    yaml.Integer("launched_unix_ms", audio.launched_unix_ms);
+  }
+  if (audio.audio_ready_unix_ms != 0) {
+    yaml.Integer("audio_ready_unix_ms", audio.audio_ready_unix_ms);
+  }
+  if (audio.rf_started_unix_ms != 0) {
+    yaml.Integer("rf_started_unix_ms", audio.rf_started_unix_ms);
+  }
+  if (audio.audio_ready_unix_ms != 0 && audio.rf_started_unix_ms != 0) {
+    yaml.Integer("rf_started_after_audio_ready_ms",
+                 audio.rf_started_unix_ms - audio.audio_ready_unix_ms);
+  }
+  if (audio.stop_requested_unix_ms != 0) {
+    yaml.Integer("stop_requested_unix_ms", audio.stop_requested_unix_ms);
+  }
+  if (audio.finished_unix_ms != 0) {
+    yaml.Integer("finished_unix_ms", audio.finished_unix_ms);
+  }
+  if (audio.audio_ready_unix_ms != 0 && audio.finished_unix_ms != 0) {
+    yaml.Number("wall_duration_seconds",
+                static_cast<double>(audio.finished_unix_ms -
+                                    audio.audio_ready_unix_ms) /
+                    1000.0,
+                3);
+  }
+  yaml.EndMapping();
+}
+
 }  // namespace
 
 std::filesystem::path CaptureMetadataPath(
@@ -287,6 +336,11 @@ std::string BuildCaptureMetadataYaml(const CaptureMetadata& metadata) {
   yaml.BlankLine();
 
   WriteDisc(yaml, metadata.disc);
+
+  if (metadata.audio_sync.requested) {
+    yaml.BlankLine();
+    WriteAudioSync(yaml, metadata.audio_sync);
+  }
 
   return yaml.str();
 }

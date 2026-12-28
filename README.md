@@ -7,6 +7,13 @@ Please see the [Project Documentation](https://domesday86.github.io/DomesdayDupl
 details of the project and for access to the project documentation. For contributing
 guidelines, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+> **Windows enhanced edition (BydDdD 3.2.0):** this working copy adds a
+> Windows-focused build with packed 10-bit `.lds` RF capture, synchronized
+> sound-card audio recording through FFmpeg or fmedia (audio only), and an
+> English / Simplified Chinese interface. See
+> [README-Windows-Enhanced.md](README-Windows-Enhanced.md) for the features,
+> usage, build and packaging notes.
+
 ![Domesday Duplicator Overview](graphics/DdD-overview.png)
 
 ## The capture application

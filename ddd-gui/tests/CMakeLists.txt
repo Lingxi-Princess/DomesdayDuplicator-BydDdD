@@ -47,6 +47,7 @@ endfunction()
 
 # T1 — the engine. GTest::gtest_main supplies main(): nothing here needs an event loop.
 ddd_add_test(ddd_capture_tests "unit"
+    unit/test_audio_sync.cpp
     unit/test_logger.cpp
     unit/test_log_format.cpp
     unit/test_log_options.cpp
@@ -181,6 +182,7 @@ target_link_libraries(ddd_analysis_tests PRIVATE
 # reference comparison rather than a behavioural one.
 ddd_add_test(ddd_capture_format_tests "unit;golden"
     golden/test_flac_round_trip.cpp
+    golden/test_lds_round_trip.cpp
     golden/test_test_data_analysis.cpp
     golden/test_stock_tar_bundle.cpp
 )
@@ -247,14 +249,22 @@ target_link_libraries(ddd_player_hardware_tests PRIVATE
 )
 target_include_directories(ddd_player_hardware_tests PRIVATE support)
 
+# A small real executable used as a stand-in FFmpeg by the synchronized-audio
+# controller tests. A separate process is the point: the lifecycle under test
+# is QProcess start/ready/stop, not a mock of QProcess.
+add_executable(ddd_fake_audio_backend support/fake_audio_backend.cpp)
+
 # T1 — the Qt layer. Its own main() builds a QCoreApplication, so queued connections and
 # timers are delivered when a test pumps the event loop.
 ddd_add_test(ddd_gui_tests "unit"
     support/gui_test_main.cpp
+    gui/unit/test_audio_sync_capture.cpp
     gui/unit/test_about_text.cpp
     gui/unit/test_bringup_text.cpp
     gui/unit/test_bundled_update.cpp
     gui/unit/test_firmware_text.cpp
+    gui/unit/test_interface_language.cpp
+    gui/unit/test_reference_build.cpp
     gui/unit/test_update_text.cpp
     gui/unit/test_update_steps.cpp
     gui/unit/test_platform_description.cpp
@@ -285,6 +295,9 @@ target_link_libraries(ddd_gui_tests PRIVATE
     GTest::gtest
 )
 target_include_directories(ddd_gui_tests PRIVATE support)
+target_compile_definitions(ddd_gui_tests PRIVATE
+    DDD_FAKE_AUDIO_BACKEND_PATH="$<TARGET_FILE:ddd_fake_audio_backend>")
+add_dependencies(ddd_gui_tests ddd_fake_audio_backend)
 
 # T1 — the widgets. Separate from ddd_gui_tests because these need a QApplication and a
 # platform plugin, where those need neither; keeping them apart means the cheaper binary
@@ -294,6 +307,8 @@ ddd_add_test(ddd_gui_widget_tests "unit"
     gui/widget/test_main_window_panels.cpp
     gui/widget/test_floating_dock_drag.cpp
     gui/widget/test_about_dialog.cpp
+    gui/widget/test_audio_sync_dialog.cpp
+    gui/widget/test_ui_snapshot.cpp
     gui/widget/test_firmware_dialog.cpp
     gui/widget/test_update_page.cpp
     gui/widget/test_analysis_dialog.cpp

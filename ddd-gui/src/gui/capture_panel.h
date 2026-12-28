@@ -79,6 +79,11 @@ class CapturePanel : public QWidget {
   static constexpr const char* kNameTakenLabelName = "capture_name_taken_label";
   static constexpr const char* kAutomaticButtonName =
       "capture_automatic_button";
+  static constexpr const char* kAudioSyncButtonName = "capture_audio_sync_button";
+  static constexpr const char* kAudioSyncSummaryName =
+      "capture_audio_sync_summary";
+  static constexpr const char* kAudioSyncStatusName =
+      "capture_audio_sync_status";
 
   // How often the destination volume is interrogated for the free-space
   // readout. The plan asks for it "refreshed continuously", which in practice
@@ -102,6 +107,10 @@ class CapturePanel : public QWidget {
   // to own, for the same reason as above.
   void AutomaticCaptureRequested();
 
+  // Open the sound-card synchronization settings. They are saved through the
+  // controller, like every other capture setting, when the dialog is accepted.
+  void AudioSyncRequested();
+
  public slots:
   // Whether an automatic capture can be started at all, which is whether a
   // player is connected.
@@ -118,6 +127,7 @@ class CapturePanel : public QWidget {
   void OnDevicesChanged(const std::vector<ddd::capture::DeviceInfo>& devices);
   void OnMonitoringChanged(bool monitoring);
   void OnCapturingChanged(bool capturing, const QString& file_path);
+  void OnAudioSyncStateChanged(bool active, const QString& message);
   void OnMonitorButtonPressed();
   void OnCaptureButtonPressed();
 
@@ -132,6 +142,8 @@ class CapturePanel : public QWidget {
   void RefreshNameNote();
   void OnDurationResetPressed();
   void RefreshFreeSpace();
+  void RefreshAudioSyncSummary();
+  void ApplyAudioSyncButtonStyle();
 
  private:
   void UpdateEnabledState();
@@ -175,6 +187,9 @@ class CapturePanel : public QWidget {
   QPushButton* monitor_button_ = nullptr;
   QPushButton* capture_button_ = nullptr;
   QPushButton* automatic_button_ = nullptr;
+  QPushButton* audio_sync_button_ = nullptr;
+  QLabel* audio_sync_summary_ = nullptr;
+  QLabel* audio_sync_status_ = nullptr;
   QLabel* status_label_ = nullptr;
 
   QLineEdit* name_edit_ = nullptr;

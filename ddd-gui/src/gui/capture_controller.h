@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "analysis_worker.h"
+#include "audio_capture_session.h"
 #include "capture_metadata.h"
 #include "capture_metatypes.h"
 #include "capture_pipeline.h"
@@ -66,6 +67,22 @@ class CaptureController : public QObject {
   // Whether a writer is attached. Always implies monitoring(): a capture is the
   // same stream with a sink on the end of it.
   bool capturing() const { return capturing_; }
+
+  // True for the short interval between asking for a synchronized-audio
+  // capture and the recorder reporting ready. No RF sink is attached yet.
+  bool starting_audio_capture() const { return starting_audio_capture_; }
+
+  // True while a synchronized-audio recorder or its orderly shutdown is still
+  // owned by this controller. The next capture must wait for this to clear so
+  // one recorder can never still be finalising under the following capture.
+  bool AudioSyncBusy() const {
+    return starting_audio_capture_ || pending_finish_.valid ||
+           (audio_session_ != nullptr && audio_session_->IsActive());
+  }
+
+  // The sound-card audio file for the capture being taken, or the last one.
+  // Empty when synchronized audio was not requested.
+  QString audio_capture_path() const { return audio_capture_path_; }
 
   // The file the current capture is being written to, or the last one written.
   // Empty until the first capture of the session.
@@ -231,6 +248,11 @@ class CaptureController : public QObject {
   // again in millivolts without anything being re-acquired.
   void SettingsChanged(const CaptureSettings& settings);
 
+  // What the optional sound-card recorder is doing, for the Capture panel's
+  // compact status line. `active` is true from the moment capture is requested
+  // until the audio recorder has finished or failed.
+  void AudioSyncStateChanged(bool active, const QString& message);
+
   // A device whose firmware build differs from this application's. Raised once
   // per connection and never blocking — see firmware_version.h.
   void FirmwareWarning(const QString& message);
@@ -255,6 +277,28 @@ class CaptureController : public QObject {
   capture::DeviceBuild CurrentDeviceBuild() const;
   void Tick();
   void FinishRun();
+
+  // Set up the recorder for the RF sink just opened. Takes ownership of the
+  // sink and attaches it only when the recorder reports Ready.
+  bool BeginSynchronizedAudio(std::unique_ptr<capture::ISampleSink> sink);
+
+  // Called when the audio recorder reports its ready marker.
+  void OnAudioReady();
+
+  // Called once for every started recorder, successfully or not.
+  void OnAudioFinished(bool success, int exit_code, const QString& detail);
+
+  // Cancel a recorder that has not yet reached ready, discarding the empty RF
+  // file that was opened before it. No capture signals are emitted for it.
+  void CancelPendingAudioCapture(bool remove_rf_file);
+
+  // Holds the RF result until a recorder that is being stopped has finished,
+  // so the sidecar can describe both files and CaptureFinished is only emitted
+  // when both are closed.
+  void HoldFinishForAudio(const capture::CaptureStats& stats, uint64_t bytes,
+                          uint64_t samples);
+  void CompleteHeldFinish();
+  bool FinishHeldForAudio() const { return pending_finish_.valid; }
 
   // Build and open the file for a new capture, in whichever format the settings
   // ask for. Returns null with the reason already reported through Failed().
@@ -302,13 +346,33 @@ class CaptureController : public QObject {
   // free the publisher first.
   std::unique_ptr<AnalysisWorker> analysis_;
 
+  // One recorder object reused across captures. It is idle between them.
+  std::unique_ptr<AudioCaptureSession> audio_session_;
+
+  // The RF sink waiting for the recorder to become ready. Null outside the
+  // starting interval.
+  std::unique_ptr<capture::ISampleSink> pending_audio_rf_sink_;
+
+  // The result of an RF capture whose audio recorder is still stopping.
+  struct PendingFinish {
+    bool valid = false;
+    capture::CaptureStats stats;
+    uint64_t bytes = 0;
+    uint64_t samples = 0;
+  };
+  PendingFinish pending_finish_;
+
   QTimer stats_timer_;
 
   std::vector<capture::DeviceInfo> devices_;
   bool monitoring_ = false;
   bool capturing_ = false;
+  bool starting_audio_capture_ = false;
+  bool audio_session_finished_ = false;
+  bool audio_capture_failed_ = false;
 
   QString capture_path_;
+  QString audio_capture_path_;
 
   // The sink change this controller is waiting to see completed, so that the
   // finished file is collected at the moment the processing thread actually

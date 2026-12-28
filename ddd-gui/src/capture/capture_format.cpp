@@ -47,6 +47,8 @@ const char* CaptureFileSuffix(CaptureOutputFormat format) {
       return kCaptureFileSuffix;
     case CaptureOutputFormat::kSigned16Bit:
       return kSigned16BitCaptureFileSuffix;
+    case CaptureOutputFormat::kLds10Bit:
+      return kLds10BitCaptureFileSuffix;
   }
   return kCaptureFileSuffix;
 }
@@ -66,7 +68,8 @@ std::filesystem::path AddCaptureFileSuffix(const std::filesystem::path& stem,
 
 std::string MatchedCaptureFileSuffix(const std::string& file_path) {
   for (const CaptureOutputFormat format :
-       {CaptureOutputFormat::kFlac, CaptureOutputFormat::kSigned16Bit}) {
+       {CaptureOutputFormat::kFlac, CaptureOutputFormat::kSigned16Bit,
+        CaptureOutputFormat::kLds10Bit}) {
     const std::string candidate = CaptureFileSuffix(format);
     if (file_path.size() >= candidate.size() &&
         file_path.compare(file_path.size() - candidate.size(), candidate.size(),

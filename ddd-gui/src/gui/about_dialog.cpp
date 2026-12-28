@@ -24,7 +24,7 @@
 namespace ddd::gui {
 
 AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
-  setWindowTitle(tr("About Domesday Duplicator"));
+  setWindowTitle(tr("About BydDdD 3.2.0 Enhanced"));
 
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(20, 20, 20, 16);

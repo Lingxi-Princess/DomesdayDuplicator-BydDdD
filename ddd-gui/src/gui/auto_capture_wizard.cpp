@@ -334,6 +334,10 @@ QWidget* AutoCaptureWizard::BuildSettingsPage() {
       tr("FLAC — %1").arg(QLatin1String(capture::kCaptureFileSuffix)),
       static_cast<int>(capture::CaptureOutputFormat::kFlac));
   format_combo_->addItem(
+      tr("10-bit packed — %1")
+          .arg(QLatin1String(capture::kLds10BitCaptureFileSuffix)),
+      static_cast<int>(capture::CaptureOutputFormat::kLds10Bit));
+  format_combo_->addItem(
       tr("Uncompressed — %1")
           .arg(QLatin1String(capture::kSigned16BitCaptureFileSuffix)),
       static_cast<int>(capture::CaptureOutputFormat::kSigned16Bit));

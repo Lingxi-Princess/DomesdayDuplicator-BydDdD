@@ -18,6 +18,7 @@
 #include <fstream>
 
 #include "capture_format.h"
+#include "lds_format.h"
 #include "sample_format.h"
 
 namespace ddd::capture {
@@ -25,6 +26,9 @@ namespace {
 
 // Bytes read per call for the uncompressed format
 constexpr size_t kRawReadChunkBytes = size_t{2} * 65'536;
+constexpr size_t kLdsReadChunkGroups = size_t{16'384};
+constexpr size_t kLdsReadChunkBytes =
+    kLdsReadChunkGroups * kLdsBytesPerGroup;
 
 std::string PathToUtf8(const std::filesystem::path& file_path) {
   const std::u8string utf8 = file_path.u8string();
@@ -48,6 +52,7 @@ struct CaptureReader::Impl {
   std::deque<uint16_t> decoded;
   bool decoder_end_of_stream = false;
   bool decoder_failed = false;
+  bool lds_end_of_stream = false;
 
   // The three libFLAC decode callbacks. Members rather than free functions
   // because Impl is private to CaptureReader, and only its own members can name
@@ -137,6 +142,9 @@ std::optional<CaptureReader::Format> CaptureReader::FormatFromExtension(
   if (extension == kSigned16BitExtension) {
     return Format::kSigned16Bit;
   }
+  if (extension == kLds10BitExtension) {
+    return Format::kLds10Bit;
+  }
   return std::nullopt;
 }
 
@@ -146,6 +154,8 @@ const char* CaptureReader::FormatName(Format format) {
       return "FLAC (.flac)";
     case Format::kSigned16Bit:
       return "signed 16-bit (.s16)";
+    case Format::kLds10Bit:
+      return "packed 10-bit (.lds)";
   }
   return "unknown";
 }
@@ -202,10 +212,18 @@ bool CaptureReader::Open(const std::filesystem::path& file_path, Format format,
   std::error_code size_error;
   const uintmax_t file_size = std::filesystem::file_size(file_path, size_error);
   if (!size_error) {
-    impl_->total_samples = static_cast<uint64_t>(file_size) / kBytesPerSample;
+    if (format == Format::kLds10Bit) {
+      impl_->total_samples =
+          static_cast<uint64_t>(file_size / kLdsBytesPerGroup) *
+          kLdsSamplesPerGroup;
+    } else {
+      impl_->total_samples =
+          static_cast<uint64_t>(file_size) / kBytesPerSample;
+    }
   }
 
-  impl_->read_buffer.resize(kRawReadChunkBytes);
+  impl_->read_buffer.resize(format == Format::kLds10Bit ? kLdsReadChunkBytes
+                                                       : kRawReadChunkBytes);
   return true;
 }
 
@@ -241,6 +259,42 @@ bool CaptureReader::Read(std::vector<uint16_t>& samples, size_t max_samples,
         impl_->decoded.begin(),
         impl_->decoded.begin() + static_cast<std::ptrdiff_t>(take));
     end_of_file = impl_->decoder_end_of_stream && impl_->decoded.empty();
+    return true;
+  }
+
+  if (impl_->format == Format::kLds10Bit) {
+    // Decode in whole five-byte groups. The queue is what lets a caller ask
+    // for any number of samples rather than being tied to the group size.
+    while (impl_->decoded.size() < max_samples &&
+           !impl_->lds_end_of_stream) {
+      impl_->file.read(reinterpret_cast<char*>(impl_->read_buffer.data()),
+                       static_cast<std::streamsize>(impl_->read_buffer.size()));
+      const size_t bytes_read = static_cast<size_t>(impl_->file.gcount());
+      if (bytes_read == 0) {
+        impl_->lds_end_of_stream = true;
+        break;
+      }
+
+      const size_t groups = bytes_read / kLdsBytesPerGroup;
+      for (size_t group = 0; group < groups; ++group) {
+        const std::array<uint16_t, kLdsSamplesPerGroup> values = UnpackLdsGroup(
+            impl_->read_buffer.data() + (group * kLdsBytesPerGroup));
+        impl_->decoded.insert(impl_->decoded.end(), values.begin(), values.end());
+      }
+
+      // A trailing fragment shorter than a group has no complete samples in it.
+      if (bytes_read < impl_->read_buffer.size()) {
+        impl_->lds_end_of_stream = true;
+      }
+    }
+
+    const size_t take = std::min(max_samples, impl_->decoded.size());
+    samples.assign(impl_->decoded.begin(),
+                   impl_->decoded.begin() + static_cast<std::ptrdiff_t>(take));
+    impl_->decoded.erase(
+        impl_->decoded.begin(),
+        impl_->decoded.begin() + static_cast<std::ptrdiff_t>(take));
+    end_of_file = impl_->lds_end_of_stream && impl_->decoded.empty();
     return true;
   }
 

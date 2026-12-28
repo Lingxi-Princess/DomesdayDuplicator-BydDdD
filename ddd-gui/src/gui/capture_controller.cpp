@@ -11,14 +11,19 @@
 
 #include "capture_controller.h"
 
+#include <QCoreApplication>
 #include <QDir>
+#include <QDateTime>
 #include <QMetaObject>
+#include <algorithm>
 #include <ctime>
 #include <filesystem>
 #include <system_error>
 
 #include "capture_failure_presenter.h"
 #include "capture_format.h"
+#include "audio_sync.h"
+#include "audio_tool.h"
 #include "capture_metadata.h"
 #include "capture_naming.h"
 #include "capture_provenance.h"
@@ -27,6 +32,7 @@
 #include "gain_choices.h"
 #include "log_format.h"
 #include "logger.h"
+#include "lds_sink.h"
 #include "raw_sink.h"
 #include "sample_format.h"
 #include "sample_sink.h"
@@ -53,6 +59,37 @@ uint64_t Since(uint64_t now, uint64_t at_start) {
   return now >= at_start ? now - at_start : now;
 }
 
+qint64 NowUnixMs() { return QDateTime::currentMSecsSinceEpoch(); }
+
+std::filesystem::path MakeUniqueAudioPath(
+    const std::filesystem::path& rf_capture,
+    capture::AudioCaptureFormat format) {
+  const std::filesystem::path first = capture::AudioOutputPath(rf_capture, format);
+  if (!std::filesystem::exists(first)) {
+    return first;
+  }
+
+  const std::filesystem::path directory = rf_capture.parent_path();
+  const std::string rf_suffix =
+      capture::MatchedCaptureFileSuffix(rf_capture.string());
+  const std::string stem =
+      std::filesystem::path(capture::StripCaptureFileSuffix(rf_capture.string()))
+          .filename()
+          .string();
+  if (rf_suffix.empty()) {
+    return first;
+  }
+  for (int number = 1; number < 10'000; ++number) {
+    const std::filesystem::path candidate = capture::AudioOutputPath(
+        directory / (stem + " (" + std::to_string(number) + ")" + rf_suffix),
+        format);
+    if (!std::filesystem::exists(candidate)) {
+      return candidate;
+    }
+  }
+  return first;
+}
+
 }  // namespace
 
 CaptureController::CaptureController(capture::IUsbDevice* device,
@@ -62,12 +99,31 @@ CaptureController::CaptureController(capture::IUsbDevice* device,
       logger_(logger),
       settings_(LoadCaptureSettings()),
       pipeline_(std::make_unique<capture::CapturePipeline>(logger)),
-      analysis_(std::make_unique<AnalysisWorker>()) {
+      analysis_(std::make_unique<AnalysisWorker>()),
+      audio_session_(std::make_unique<AudioCaptureSession>()) {
   qRegisterMetaType<capture::CaptureStats>();
   qRegisterMetaType<std::vector<capture::DeviceInfo>>();
 
   stats_timer_.setInterval(kStatsIntervalMilliseconds);
   connect(&stats_timer_, &QTimer::timeout, this, &CaptureController::Tick);
+
+  connect(audio_session_.get(), &AudioCaptureSession::Ready, this,
+          &CaptureController::OnAudioReady);
+  connect(audio_session_.get(), &AudioCaptureSession::Finished, this,
+          &CaptureController::OnAudioFinished);
+  connect(audio_session_.get(), &AudioCaptureSession::OutputLine, this,
+          [this](const QString& line) {
+            if (logger_ == nullptr) {
+              return;
+            }
+            // FFmpeg's progress line is written many times a second. It is not
+            // a log event; failures carry the last non-progress lines instead.
+            if (line.contains(QStringLiteral("time=")) &&
+                line.contains(QStringLiteral("bitrate="))) {
+              return;
+            }
+            logger_->Debug("Audio recorder: " + line.toStdString());
+          });
 }
 
 CaptureController::~CaptureController() {
@@ -76,6 +132,9 @@ CaptureController::~CaptureController() {
   // pipeline is torn down after, and its own destructor aborts and joins.
   if (monitor_ != nullptr) {
     monitor_->Stop();
+  }
+  if (audio_session_ != nullptr) {
+    audio_session_->Abort();
   }
   if (analysis_ != nullptr) {
     analysis_->Stop();
@@ -358,6 +417,14 @@ void CaptureController::StopMonitoring() {
     return;
   }
 
+  // The RF sink has not been attached yet: a recorder that is still starting
+  // belongs to a capture that never became one. Cancel it and discard the empty
+  // capture file before putting the stream down.
+  if (starting_audio_capture_) {
+    CancelPendingAudioCapture(true);
+    emit AudioSyncStateChanged(false, tr("Audio capture cancelled."));
+  }
+
   // A capture still running when monitoring stops is finalised by the pipeline
   // on its way out — the sink is finished after both workers have joined. What
   // has to happen here is the bookkeeping: the file is no longer being written
@@ -413,6 +480,13 @@ std::unique_ptr<capture::ISampleSink> CaptureController::OpenCaptureFile() {
       sink = std::move(raw);
     } else {
       open_error = raw->LastError();
+    }
+  } else if (settings_.output_format == capture::CaptureOutputFormat::kLds10Bit) {
+    auto lds = std::make_unique<capture::LdsSink>();
+    if (lds->Open(path)) {
+      sink = std::move(lds);
+    } else {
+      open_error = lds->LastError();
     }
   } else {
     capture::FlacWriter::Options options;
@@ -470,7 +544,9 @@ std::unique_ptr<capture::ISampleSink> CaptureController::OpenCaptureFile() {
   pending_metadata_.format =
       settings_.output_format == capture::CaptureOutputFormat::kSigned16Bit
           ? "signed 16-bit"
-          : "FLAC";
+          : (settings_.output_format == capture::CaptureOutputFormat::kLds10Bit
+                 ? "packed 10-bit .lds"
+                 : "FLAC");
   pending_metadata_.test_mode = settings_.test_mode;
   pending_metadata_.decimation_factor = decimation;
   pending_metadata_.sample_rate_hz = settings_.SampleRateHz();
@@ -541,9 +617,17 @@ std::unique_ptr<capture::ISampleSink> CaptureController::OpenCaptureFile() {
 }
 
 void CaptureController::StartCapture() {
-  if (capturing_) {
+  if (capturing_ || starting_audio_capture_ || pending_finish_.valid ||
+      (audio_session_ != nullptr && audio_session_->IsActive())) {
     return;
   }
+
+  // This capture may have no synchronized audio. Do not leave the previous
+  // capture's audio path in the panel or the last sidecar's record in the
+  // metadata we are about to open.
+  audio_capture_path_.clear();
+  pending_finish_ = {};
+  pending_metadata_.audio_sync = {};
 
   // One action rather than two. Someone who has not been monitoring and presses
   // Start capture means "capture", and making them start the stream first would
@@ -564,6 +648,11 @@ void CaptureController::StartCapture() {
   low_space_warned_ = false;
   ticks_until_space_check_ = 0;
 
+  if (settings_.audio_sync.enabled) {
+    BeginSynchronizedAudio(std::move(sink));
+    return;
+  }
+
   pipeline_->AttachSink(std::move(sink));
 
   capturing_ = true;
@@ -571,6 +660,11 @@ void CaptureController::StartCapture() {
 }
 
 void CaptureController::StopCapture() {
+  if (starting_audio_capture_) {
+    CancelPendingAudioCapture(true);
+    emit AudioSyncStateChanged(false, tr("Audio capture cancelled."));
+    return;
+  }
   if (!capturing_) {
     return;
   }
@@ -605,7 +699,270 @@ void CaptureController::CollectFinishedCapture(
   const uint64_t bytes = retired != nullptr ? retired->BytesWritten() : 0;
   const uint64_t samples = retired != nullptr ? retired->SamplesWritten() : 0;
 
-  FinishCaptureFile(stats, bytes, samples);
+  if (!pending_metadata_.audio_sync.requested) {
+    FinishCaptureFile(stats, bytes, samples);
+    return;
+  }
+
+  HoldFinishForAudio(stats, bytes, samples);
+}
+
+bool CaptureController::BeginSynchronizedAudio(
+    std::unique_ptr<capture::ISampleSink> sink) {
+  const AudioSyncSettings& audio = settings_.audio_sync;
+  const QString executable = FindAudioTool(audio.backend);
+
+  const auto discard_and_fail = [this, &sink](const QString& title,
+                                              const QString& detail) {
+    sink.reset();
+    if (!capture_path_.isEmpty()) {
+      std::error_code ignored;
+      std::filesystem::remove(capture_path_.toStdString(), ignored);
+      capture_path_.clear();
+    }
+    pending_metadata_ = {};
+    audio_capture_path_.clear();
+    starting_audio_capture_ = false;
+    audio_session_finished_ = false;
+    emit AudioSyncStateChanged(false, detail);
+    emit Failed(title, detail);
+    return false;
+  };
+
+  if (executable.isEmpty()) {
+    return discard_and_fail(
+        tr("Audio recorder not found"),
+        tr("The selected sound-card recorder was not found. Restore the "
+           "bundled ffmpeg or fmedia folder beside the application, or choose "
+           "another recorder in the audio sync settings."));
+  }
+
+  std::string device = audio.device.trimmed().toStdString();
+  if (audio.backend == capture::AudioCaptureBackend::kFfmpeg &&
+      device.empty()) {
+    return discard_and_fail(
+        tr("No sound-card input chosen"),
+        tr("Open the synchronized-audio settings and choose a sound-card "
+           "input, or turn synchronized audio off for this capture."));
+  }
+  if (audio.backend == capture::AudioCaptureBackend::kFmedia && device.empty()) {
+    device = "0";  // fmedia's own default-capture id
+  }
+
+  const std::filesystem::path rf_path(capture_path_.toStdString());
+  const std::filesystem::path audio_path =
+      MakeUniqueAudioPath(rf_path, audio.format);
+
+  capture::AudioCaptureRequest request;
+  request.backend = audio.backend;
+  request.format = audio.format;
+  request.executable =
+      capture::AudioPathFromUtf8(executable.toStdString());
+  request.device = device;
+  request.control_pipe =
+      "bydddd_audio_" +
+      std::to_string(QCoreApplication::applicationPid()) + "_" +
+      std::to_string(NowUnixMs());
+  request.sample_rate_hz = audio.sample_rate_hz;
+  request.channels = audio.channels;
+  request.output_path = audio_path;
+
+  capture::AudioSyncInfo& record = pending_metadata_.audio_sync;
+  record = {};
+  record.requested = true;
+  record.backend = capture::AudioBackendName(audio.backend);
+  record.format = capture::AudioFormatName(audio.format);
+  record.file_name = capture::AudioPathText(audio_path.filename());
+  record.device = device;
+  record.sample_rate_hz = static_cast<uint32_t>(std::max(0, audio.sample_rate_hz));
+  record.channels = static_cast<uint32_t>(std::max(0, audio.channels));
+  record.status = "starting";
+  record.launched_unix_ms = NowUnixMs();
+
+  audio_capture_path_ =
+      QString::fromStdString(capture::AudioPathText(audio_path));
+  pending_audio_rf_sink_ = std::move(sink);
+  starting_audio_capture_ = true;
+  audio_session_finished_ = false;
+  audio_capture_failed_ = false;
+
+  emit AudioSyncStateChanged(
+      true, tr("Starting the %1 sound-card recorder…")
+                .arg(QString::fromStdString(record.backend)));
+
+  if (!audio_session_->Start(request)) {
+    const QString detail = audio_session_->LastError();
+    return discard_and_fail(tr("Audio capture could not start"), detail);
+  }
+
+  if (logger_ != nullptr) {
+    logger_->Info("Synchronized audio: starting " + record.backend +
+                  " on device '" + record.device + "' to " +
+                  capture::AudioPathText(audio_path));
+  }
+  return true;
+}
+
+void CaptureController::CancelPendingAudioCapture(bool remove_rf_file) {
+  if (audio_session_ != nullptr) {
+    audio_session_->Abort();
+  }
+  starting_audio_capture_ = false;
+  audio_session_finished_ = false;
+  audio_capture_failed_ = false;
+  pending_audio_rf_sink_.reset();
+  pending_finish_ = {};
+
+  if (remove_rf_file && !capture_path_.isEmpty()) {
+    std::error_code ignored;
+    std::filesystem::remove(capture_path_.toStdString(), ignored);
+  }
+  if (remove_rf_file) {
+    capture_path_.clear();
+    pending_metadata_ = {};
+  }
+  audio_capture_path_.clear();
+}
+
+void CaptureController::OnAudioReady() {
+  if (!starting_audio_capture_ || pending_audio_rf_sink_ == nullptr) {
+    return;
+  }
+
+  starting_audio_capture_ = false;
+  audio_session_finished_ = false;
+  capture::AudioSyncInfo& record = pending_metadata_.audio_sync;
+  record.audio_ready_unix_ms = audio_session_->ready_unix_ms() != 0
+                                   ? audio_session_->ready_unix_ms()
+                                   : NowUnixMs();
+  record.rf_started_unix_ms = NowUnixMs();
+  record.started = true;
+  record.status = "recording";
+
+  // The audio recorder has already reported that it is recording. Attach the
+  // RF sink now so the first RF buffer written follows the recorder's own
+  // ready signal rather than the other way round.
+  pipeline_->AttachSink(std::move(pending_audio_rf_sink_));
+  capturing_ = true;
+  emit CapturingChanged(true, capture_path_);
+  emit AudioSyncStateChanged(
+      true, tr("Audio sync: recording %1").arg(audio_capture_path_));
+
+  if (logger_ != nullptr) {
+    logger_->Info("Synchronized audio recorder ready; RF capture started " +
+                  std::to_string(record.rf_started_unix_ms -
+                                 record.audio_ready_unix_ms) +
+                  " ms afterwards");
+  }
+}
+
+void CaptureController::OnAudioFinished(bool success, int exit_code,
+                                        const QString& detail) {
+  Q_UNUSED(exit_code);
+  capture::AudioSyncInfo& record = pending_metadata_.audio_sync;
+  if (!record.requested) {
+    return;
+  }
+
+  record.finished_unix_ms = audio_session_->finished_unix_ms() != 0
+                                ? audio_session_->finished_unix_ms()
+                                : NowUnixMs();
+  record.completed = success;
+  record.detail = detail.toStdString();
+
+  if (starting_audio_capture_) {
+    // The recorder never reported ready. No RF sample has been written yet,
+    // so this is a start failure rather than a failed capture.
+    const QString message =
+        tr("The sound-card recorder could not start: %1").arg(detail);
+    record.status = "failed";
+    record.started = false;
+    record.completed = false;
+    audio_session_finished_ = true;
+    audio_capture_failed_ = true;
+    CancelPendingAudioCapture(true);
+    emit AudioSyncStateChanged(false, message);
+    emit Failed(tr("Audio capture could not start"), message);
+    return;
+  }
+
+  audio_session_finished_ = true;
+  audio_capture_failed_ = !success;
+
+  if (!success) {
+    record.status = "failed";
+  } else if (capturing_ && pending_sink_change_ == 0) {
+    record.status = "stopped_early";
+  } else {
+    record.status = "captured";
+  }
+
+  // The recorder ended on its own while the RF capture was still asking for
+  // samples. The two files are now different lengths, so the RF capture is
+  // stopped too and the failure is reported instead of calling the pair
+  // synchronized. A recorder that stopped after StopCapture is the ordinary
+  // path and leaves capturing_ false.
+  if (capturing_ && pending_sink_change_ == 0) {
+    const QString message =
+        success ? tr("The audio recorder stopped before the RF capture did.")
+                : tr("The audio recorder stopped unexpectedly: %1").arg(detail);
+    if (logger_ != nullptr) {
+      logger_->Warning(message.toStdString());
+    }
+    emit AudioSyncStateChanged(false, message);
+    emit Failed(tr("Audio capture stopped"), message);
+    StopCapture();
+    return;
+  }
+
+  const QString quiet_message =
+      success ? tr("Synchronized audio saved: %1").arg(audio_capture_path_)
+              : tr("Audio recorder failed: %1").arg(detail);
+  emit AudioSyncStateChanged(false, quiet_message);
+
+  if (pending_finish_.valid) {
+    CompleteHeldFinish();
+  }
+}
+
+void CaptureController::HoldFinishForAudio(const capture::CaptureStats& stats,
+                                           uint64_t bytes, uint64_t samples) {
+  pending_finish_ = {true, stats, bytes, samples};
+
+  if (!audio_session_finished_) {
+    if (audio_session_->IsRecording()) {
+      if (audio_session_->RequestStop()) {
+        pending_metadata_.audio_sync.stop_requested_unix_ms =
+            audio_session_->stop_requested_unix_ms();
+      }
+    }
+    if (!audio_session_finished_ && audio_session_->IsActive()) {
+      // The recorder is still saving its file. OnAudioFinished() completes
+      // this finish once it has closed; no GUI timer is tied up in the wait.
+      return;
+    }
+    if (!audio_session_finished_) {
+      // Nothing was recording and no Finished() is coming. This should only
+      // be reachable after an external kill or a failed start.
+      audio_session_finished_ = true;
+      audio_capture_failed_ = true;
+      pending_metadata_.audio_sync.status = "failed";
+      if (pending_metadata_.audio_sync.detail.empty()) {
+        pending_metadata_.audio_sync.detail =
+            "The audio recorder was not running when RF capture stopped.";
+      }
+    }
+  }
+  CompleteHeldFinish();
+}
+
+void CaptureController::CompleteHeldFinish() {
+  if (!pending_finish_.valid) {
+    return;
+  }
+  const PendingFinish finish = pending_finish_;
+  pending_finish_ = {};
+  FinishCaptureFile(finish.stats, finish.bytes, finish.samples);
 }
 
 void CaptureController::FinishCaptureFile(const capture::CaptureStats& stats,
@@ -913,6 +1270,14 @@ void CaptureController::FinishRun() {
   stats_timer_.stop();
   monitoring_ = false;
 
+  // A recorder that never became ready belongs to a capture that never
+  // attached an RF sink; cancel it and discard the empty RF file before the
+  // run is reported as over.
+  if (starting_audio_capture_) {
+    CancelPendingAudioCapture(true);
+    emit AudioSyncStateChanged(false, tr("Audio capture cancelled."));
+  }
+
   // A capture that was still running when the stream stopped. The pipeline has
   // already finished the sink — it does that after joining both workers,
   // however the run ended — so the file on disk is closed and readable. What is
@@ -968,8 +1333,13 @@ void CaptureController::FinishRun() {
     capture::CaptureStats closing = final_stats;
     closing.result = result;
 
-    FinishCaptureFile(closing, final_stats.bytes_written,
-                      final_stats.samples_written);
+    if (pending_metadata_.audio_sync.requested) {
+      HoldFinishForAudio(closing, final_stats.bytes_written,
+                         final_stats.samples_written);
+    } else {
+      FinishCaptureFile(closing, final_stats.bytes_written,
+                        final_stats.samples_written);
+    }
   }
 
   if (capture::TransferFailed(result)) {

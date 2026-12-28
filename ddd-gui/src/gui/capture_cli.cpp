@@ -38,6 +38,7 @@ constexpr const char* kOutputFormatName = "output-format";
 // wrote FLAC when it asked for raw samples would be found out much later.
 constexpr const char* kFlacFormatWord = "flac";
 constexpr const char* kSigned16BitFormatWord = "s16";
+constexpr const char* kLds10BitFormatWord = "lds";
 
 // The rates this build can capture at, derived from the decimation factors
 // rather than written out beside them: a factor added to capture_format.h
@@ -122,9 +123,10 @@ CaptureCliOptionSet AddCaptureCliOptions(QCommandLineParser& parser) {
                          "to run until stopped."),
           QStringLiteral("seconds")),
       QCommandLineOption(QLatin1String(kOutputFormatName),
-                         QStringLiteral("Write the capture as %1 or %2.")
+                         QStringLiteral("Write the capture as %1, %2 or %3.")
                              .arg(QLatin1String(kFlacFormatWord),
-                                  QLatin1String(kSigned16BitFormatWord)),
+                                  QLatin1String(kSigned16BitFormatWord),
+                                  QLatin1String(kLds10BitFormatWord)),
                          QStringLiteral("format")),
   };
 
@@ -236,12 +238,15 @@ CaptureCliParseResult ParseCaptureCliOptions(const QCommandLineParser& parser,
       options.output_format = capture::CaptureOutputFormat::kFlac;
     } else if (word == QLatin1String(kSigned16BitFormatWord)) {
       options.output_format = capture::CaptureOutputFormat::kSigned16Bit;
+    } else if (word == QLatin1String(kLds10BitFormatWord)) {
+      options.output_format = capture::CaptureOutputFormat::kLds10Bit;
     } else {
       result.error =
-          QStringLiteral("Unknown --output-format '%1'. Use %2 or %3.")
+          QStringLiteral("Unknown --output-format '%1'. Use %2, %3 or %4.")
               .arg(parser.value(set.output_format),
                    QLatin1String(kFlacFormatWord),
-                   QLatin1String(kSigned16BitFormatWord));
+                   QLatin1String(kSigned16BitFormatWord),
+                   QLatin1String(kLds10BitFormatWord));
       return result;
     }
   }

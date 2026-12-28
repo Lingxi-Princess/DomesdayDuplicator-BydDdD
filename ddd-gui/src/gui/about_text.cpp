@@ -15,6 +15,7 @@
 #include <QIcon>
 #include <string>
 
+#include "bench_reference.h"
 #include "version.h"
 
 // At global scope, and it has to be: Q_INIT_RESOURCE declares an extern "C"
@@ -46,9 +47,13 @@ QString BuildCommit() {
 }  // namespace
 
 QString AboutText() {
-  return QCoreApplication::translate(
+  QString text = QCoreApplication::translate(
              "AboutText",
-             "<h3>Domesday Duplicator</h3>"
+             "<h3>BydDdD 3.2.0 Enhanced</h3>"
+             "<p>Windows enhanced edition of the Domesday Duplicator capture "
+             "application: packed 10-bit .lds RF capture, synchronized "
+             "sound-card audio through FFmpeg or fmedia, and an English / "
+             "Simplified Chinese interface.</p>"
              "<p>Capture application for the Domesday Duplicator, a LaserDisc "
              "RF sampler running at 40 million samples per second with 10-bit "
              "resolution over USB 3.0.</p>"
@@ -64,7 +69,16 @@ QString AboutText() {
              "warranty of merchantability or fitness for a particular "
              "purpose. See the GNU General Public License for the details.</p>"
              "<p><a href=\"%2\">%2</a></p>")
-      .arg(BuildCommit(), QString::fromUtf8(kProjectUrl));
+                     .arg(BuildCommit(), QString::fromUtf8(kProjectUrl));
+  text += QCoreApplication::translate(
+      "AboutText",
+      "<p>Reference device firmware: Domesday Duplicator FX3 Firmware - "
+      "Build 0062, build stamp bb2e11a; gateware stamp bb2e11a.</p>");
+  text += QCoreApplication::translate(
+      "AboutText",
+      "<p><b>Windows enhanced edition build credit:</b> compiled and modified "
+      "by 灵希公主 (Lingxi-Princess) using DeepSeek Harness.</p>");
+  return text;
 }
 
 QPixmap AboutLogo() {

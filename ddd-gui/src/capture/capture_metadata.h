@@ -296,6 +296,37 @@ struct SignalSummary {
   uint64_t clipped_high_samples = 0;
 };
 
+// What the optional sound-card recording did while this RF capture was open.
+// The two devices have independent clocks, so this records the wall-clock
+// anchors rather than pretending the streams are sample-locked: when the
+// audio recorder first reported ready, when the RF sink was attached, when the
+// stop was requested, and when the recorder finished. The difference between
+// the first two is how long after the sound-card recorder reported ready the
+// RF capture began.
+struct AudioSyncInfo {
+  bool requested = false;
+  std::string backend;
+  std::string format;
+  std::string file_name;
+  std::string device;
+  uint32_t sample_rate_hz = 0;
+  uint32_t channels = 0;
+
+  // True once the backend was recording and the RF sink was attached.
+  bool started = false;
+
+  // True only when the backend exited cleanly and its output file exists.
+  bool completed = false;
+  std::string status;
+  std::string detail;
+
+  int64_t launched_unix_ms = 0;
+  int64_t audio_ready_unix_ms = 0;
+  int64_t rf_started_unix_ms = 0;
+  int64_t stop_requested_unix_ms = 0;
+  int64_t finished_unix_ms = 0;
+};
+
 // The whole document.
 struct CaptureMetadata {
   // The capture file this sits beside, as its name alone — not its path. A
@@ -327,6 +358,7 @@ struct CaptureMetadata {
   DeviceBuild device;
   PlayerIdentity player;
   DiscScan disc;
+  AudioSyncInfo audio_sync;
 };
 
 // The suffix a sidecar is written with: the capture's name with the format's

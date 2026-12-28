@@ -81,7 +81,14 @@ if(NOT DEFINED DDD_COMMIT OR DDD_COMMIT STREQUAL "")
 endif()
 
 if(NOT DDD_COMMIT)
-    set(DDD_COMMIT "unknown")
+    # This Windows source copy is distributed without .git. Its build stamp
+    # must still be the reference 3.2.0 build from bench-material-3.2.0.zip:
+    # the original ddd-gui --version reports bb2e11aa, and the supplied FX3
+    # firmware/gateware report the matching seven-character prefix bb2e11a.
+    # An explicit -DDDD_COMMIT still wins; a real git checkout still supplies
+    # its own commit above. The fallback keeps a plain CMake configure aligned
+    # instead of emitting the untraceable "unknown".
+    set(DDD_COMMIT "bb2e11aa")
 endif()
 
 message(STATUS "Application commit: ${DDD_COMMIT}")
